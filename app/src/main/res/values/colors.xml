@@ -1,0 +1,27 @@
+<resources>
+    <!-- Kinari (light) tokens -->
+    <color name="surface">#faf6ef</color>
+    <color name="surface_raised">#fffdf8</color>
+    <color name="surface_subtle">#f5efe4</color>
+    <color name="on_surface">#3a2f28</color>
+    <color name="on_surface_sub">#54473e</color>
+    <color name="muted">#65594f</color>
+    <color name="border">#dfd5c5</color>
+    <color name="border_strong">#c7bba7</color>
+    <color name="accent">#a84a17</color>
+    <color name="accent_subtle">#1aa84a17</color>
+    <color name="on_accent">#fffdf8</color>
+    <color name="danger">#a82419</color>
+    <color name="danger_subtle">#f9e9e4</color>
+    <color name="sub">#1a569e</color>
+    <color name="sub_subtle">#1a1a569e</color>
+    <color name="work">#85570a</color>
+    <color name="work_subtle">#1a85570a</color>
+    <color name="done">#146b57</color>
+    <color name="done_subtle">#1a146b57</color>
+    <color name="idle">#6b6258</color>
+    <color name="idle_subtle">#1a6b6258</color>
+    <color name="terminal_bg">#0d0e0c</color>
+    <color name="terminal_fg">#eee9dd</color>
+    <bool name="light_bars">true</bool>
+</resources>

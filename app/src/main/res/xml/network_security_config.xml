@@ -1,0 +1,4 @@
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- agent-talkd runs on LAN / Tailnet over plain HTTP (e.g. http://agent-talk.local:5002). -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

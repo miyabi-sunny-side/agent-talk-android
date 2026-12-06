@@ -1,0 +1,95 @@
+package dev.miyabisun.agenttalk
+
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+
+class AgentTalkApiTest {
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun failoverSwitchesFromUnreachablePrimaryToFallback() {
+        val deadUrl = "http://127.0.0.1:1"
+        val liveUrl = server.url("").toString().trimEnd('/')
+        server.enqueue(MockResponse().setBody("""{"name":"agent-talk","version":"0.4.0"}"""))
+
+        val api = AgentTalkApi(listOf(deadUrl, liveUrl))
+        val hello = api.hello()
+        assertEquals("agent-talk", hello.name)
+        assertEquals("0.4.0", hello.version)
+        assertEquals(liveUrl, api.activeBaseUrl)
+    }
+
+    @Test
+    fun sendsKeysMessageCloseAndBindingRequestsWithExpectedBodies() {
+        val baseUrl = server.url("").toString().trimEnd('/')
+        val api = AgentTalkApi(listOf(baseUrl))
+
+        server.enqueue(MockResponse().setBody("""{"status":"submitted"}"""))
+        api.sendKeys("w1:p2", "sess-1", listOf("enter"))
+        val keysReq = server.takeRequest()
+        assertEquals("/api/keys", keysReq.path)
+        val keysBody = JSONObject(keysReq.body.readUtf8())
+        assertEquals("w1:p2", keysBody.getString("pane_id"))
+        assertEquals("enter", keysBody.getJSONArray("keys").getString(0))
+
+        server.enqueue(MockResponse().setBody("""{"status":"submitted","via":"prompt"}"""))
+        val via = api.sendMessage("w1:p2", "sess-1", "hello")
+        assertEquals("prompt", via)
+        val msgReq = server.takeRequest()
+        assertEquals("/api/messages", msgReq.path)
+
+        server.enqueue(MockResponse().setBody("""{"status":"closed"}"""))
+        api.closePane("w1:p2", "sess-1")
+        assertEquals("/api/panes/close", server.takeRequest().path)
+
+        server.enqueue(MockResponse().setBody("""{"binding":{"target":"w1:p2","project":"sunny-side/agent-talk-android"}}"""))
+        val binding = api.putBinding("w1:p2", "sunny-side/agent-talk-android", null)
+        assertEquals("sunny-side/agent-talk-android", binding.project)
+        val bindReq = server.takeRequest()
+        assertEquals("PUT", bindReq.method)
+        assertEquals("/api/bindings/w1%3Ap2", bindReq.path)
+    }
+
+    @Test
+    fun buildsTerminalWebSocketUrlAndHandlesApiErrors() {
+        val baseUrl = server.url("").toString().trimEnd('/')
+        val api = AgentTalkApi(listOf(baseUrl))
+        val wsUrl = api.terminalWsUrl("w1:p2", "sess/1", cols = 80, rows = 24)
+        assertTrue(wsUrl.startsWith("ws://"))
+        assertTrue(wsUrl.contains("/api/agents/w1%3Ap2/terminal/ws?"))
+        assertTrue(wsUrl.contains("session=sess%2F1"))
+        assertTrue(wsUrl.contains("cols=80"))
+        assertTrue(wsUrl.contains("rows=24"))
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(409)
+                .setBody("""{"error":{"code":"session_changed","message":"変わりました"}}"""),
+        )
+        try {
+            api.conversation("w1:p2", "old-session")
+            fail("Expected AgentTalkApiException")
+        } catch (e: AgentTalkApiException) {
+            assertEquals("session_changed", e.code)
+            assertEquals(409, e.httpStatus)
+        }
+    }
+}
