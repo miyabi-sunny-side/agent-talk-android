@@ -7,6 +7,7 @@ class AgentTalkApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppSession.ensureLoaded(this)
+        NotificationCenter.ensureChannels(this)
         UiKit.applyTheme(this, AppSession.config.theme)
     }
 }

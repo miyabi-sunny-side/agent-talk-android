@@ -224,53 +224,72 @@ class AgentTalkApi(private val baseUrls: List<String>) {
     }
 
     /**
-     * Stream `/api/events` SSE frames until closed or disconnected. Call from a dedicated IO thread.
-     * Returns the underlying OkHttp `Call` via `onCallCreated` so the caller can cancel cleanly.
+     * Stream `/api/events` SSE frames until closed or disconnected, failing over across primary/fallback URLs.
+     * Call from a dedicated IO thread. Returns the active OkHttp `Call` via `onCallCreated`.
      */
     fun streamEvents(
         onCallCreated: (Call) -> Unit,
+        onConnected: () -> Unit = {},
         onEvent: (eventType: String, data: String) -> Unit,
     ) {
-        val base = activeBaseUrl.ifEmpty { baseUrls.firstOrNull().orEmpty() }
-        if (base.isEmpty()) throw IOException("接続先 URL が設定されていません")
-        val req = Request.Builder()
-            .url("$base/api/events")
-            .header("Accept", "text/event-stream")
-            .build()
-        val call = streamClient.newCall(req)
-        onCallCreated(call)
-        call.execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("SSE HTTP ${resp.code}")
-            }
-            val body = resp.body ?: throw IOException("空の SSE 応答です")
-            BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
-                var eventType = "message"
-                val dataLines = StringBuilder()
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    when {
-                        line.isEmpty() -> {
-                            if (dataLines.isNotEmpty()) {
-                                val data = dataLines.toString().trimEnd('\n')
-                                onEvent(eventType, data)
-                                dataLines.setLength(0)
+        val candidates = buildList {
+            if (activeBaseUrl.isNotEmpty()) add(activeBaseUrl)
+            baseUrls.filter { it != activeBaseUrl }.forEach(::add)
+        }
+        if (candidates.isEmpty()) throw IOException("接続先 URL が設定されていません")
+
+        var lastError: IOException? = null
+        for (base in candidates) {
+            val req = Request.Builder()
+                .url("$base/api/events")
+                .header("Accept", "text/event-stream")
+                .build()
+            val call = streamClient.newCall(req)
+            onCallCreated(call)
+            var connectedToThisBase = false
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IOException("SSE HTTP ${resp.code}")
+                    }
+                    val body = resp.body ?: throw IOException("空の SSE 応答です")
+                    activeBaseUrl = base
+                    connectedToThisBase = true
+                    onConnected()
+                    BufferedReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { reader ->
+                        var eventType = "message"
+                        val dataLines = StringBuilder()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            when {
+                                line.isEmpty() -> {
+                                    if (dataLines.isNotEmpty()) {
+                                        val data = dataLines.toString().trimEnd('\n')
+                                        onEvent(eventType, data)
+                                        dataLines.setLength(0)
+                                    }
+                                    eventType = "message"
+                                }
+                                line.startsWith(":") -> {
+                                    // SSE keepalive comment
+                                }
+                                line.startsWith("event:") -> {
+                                    eventType = line.removePrefix("event:").trim()
+                                }
+                                line.startsWith("data:") -> {
+                                    dataLines.append(line.removePrefix("data:").trimStart()).append('\n')
+                                }
                             }
-                            eventType = "message"
-                        }
-                        line.startsWith(":") -> {
-                            // SSE keepalive comment
-                        }
-                        line.startsWith("event:") -> {
-                            eventType = line.removePrefix("event:").trim()
-                        }
-                        line.startsWith("data:") -> {
-                            dataLines.append(line.removePrefix("data:").trimStart()).append('\n')
                         }
                     }
                 }
+                return
+            } catch (e: IOException) {
+                if (connectedToThisBase || call.isCanceled()) throw e
+                lastError = e
             }
         }
+        throw lastError ?: IOException("サーバーに接続できませんでした")
     }
 
     private fun request(method: String, path: String, jsonBody: JSONObject? = null): String {

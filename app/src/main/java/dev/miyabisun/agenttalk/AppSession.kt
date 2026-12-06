@@ -6,8 +6,9 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * In-process shared state across MainActivity, DetailActivity, and SettingsActivity,
- * including a reference-counted SSE listener for live `/api/events` updates.
+ * In-process shared state across MainActivity, DetailActivity, SettingsActivity,
+ * and AgentMonitorService, owning a single reference-counted SSE stream for `/api/events`
+ * with exponential backoff, LAN <-> Tailscale failover, and notification transition tracking.
  */
 internal object AppSession {
     interface Listener {
@@ -28,26 +29,41 @@ internal object AppSession {
     @Volatile var connected: Boolean = false
     @Volatile var lastError: String? = null
 
+    @Volatile private var appContext: Context? = null
     private val listeners = CopyOnWriteArraySet<Listener>()
+    private val sseLock = Any()
+    private val trackerLock = Any()
+    private val notificationTracker = NotificationTracker()
     private val sseGeneration = AtomicInteger(0)
     @Volatile private var activeSseCall: Call? = null
+    private var sseRunning = false
     private var activeActivityCount = 0
+    private var backgroundServiceActive = false
 
     fun ensureLoaded(context: Context) {
-        val loaded = ServerConfig.load(context)
+        val app = context.applicationContext
+        appContext = app
+        val loaded = ServerConfig.load(app)
         if (loaded != config) {
-            applyConfig(context, loaded, persist = false)
+            applyConfig(app, loaded, persist = false)
         } else if (api.activeBaseUrl.isEmpty() && loaded.candidateUrls.isNotEmpty()) {
             api = AgentTalkApi(loaded.candidateUrls)
         }
     }
 
     fun applyConfig(context: Context, next: ServerConfig, persist: Boolean = true) {
-        val serverChanged = next.resolvedActiveIndex != config.resolvedActiveIndex ||
-            next.candidateUrls != config.candidateUrls
+        val app = context.applicationContext
+        appContext = app
+        val prev = config
+        val serverChanged = next.resolvedActiveIndex != prev.resolvedActiveIndex ||
+            next.candidateUrls != prev.candidateUrls
+        val monitorChanged = next.backgroundMonitor != prev.backgroundMonitor
         config = next
         if (serverChanged) {
             stopSse()
+            synchronized(trackerLock) {
+                notificationTracker.reset()
+            }
             api = AgentTalkApi(next.candidateUrls)
             hello = null
             overview = Overview()
@@ -56,9 +72,12 @@ internal object AppSession {
             taskSummary = null
             connected = false
             lastError = null
-            if (activeActivityCount > 0) startSse()
+            ensureSseState()
         }
-        if (persist) ServerConfig.save(context, next)
+        if (persist) ServerConfig.save(app, next)
+        if (persist && (monitorChanged || serverChanged)) {
+            AgentMonitorService.sync(context)
+        }
     }
 
     fun selectServer(context: Context, index: Int) {
@@ -74,23 +93,37 @@ internal object AppSession {
     }
 
     fun onActivityStarted() {
-        activeActivityCount++
-        if (activeActivityCount == 1) {
-            startSse()
+        synchronized(sseLock) {
+            activeActivityCount++
         }
+        ensureSseState()
     }
 
     fun onActivityStopped() {
-        activeActivityCount = (activeActivityCount - 1).coerceAtLeast(0)
-        if (activeActivityCount == 0) {
-            stopSse()
+        synchronized(sseLock) {
+            activeActivityCount = (activeActivityCount - 1).coerceAtLeast(0)
         }
+        ensureSseState()
+    }
+
+    fun setBackgroundServiceActive(context: Context, active: Boolean) {
+        appContext = context.applicationContext
+        synchronized(sseLock) {
+            backgroundServiceActive = active
+        }
+        ensureSseState()
     }
 
     fun updateOverview(next: Overview) {
         overview = next
         connected = true
         lastError = null
+        val effects = synchronized(trackerLock) {
+            notificationTracker.onOverview(next)
+        }
+        appContext?.let { ctx ->
+            NotificationCenter.applyEffects(ctx, effects)
+        }
         notifyOverview(next)
         notifyConnection(true, null)
     }
@@ -132,14 +165,33 @@ internal object AppSession {
         }
     }
 
-    private fun startSse() {
+    private fun ensureSseState() {
+        val shouldRun: Boolean
+        val alreadyRunning: Boolean
+        synchronized(sseLock) {
+            shouldRun = (activeActivityCount > 0 || backgroundServiceActive) && config.candidateUrls.isNotEmpty()
+            alreadyRunning = sseRunning
+            if (shouldRun && !alreadyRunning) {
+                sseRunning = true
+            } else if (!shouldRun && alreadyRunning) {
+                sseRunning = false
+            }
+        }
+        if (shouldRun && !alreadyRunning) {
+            startSseLoop()
+        } else if (!shouldRun && alreadyRunning) {
+            cancelActiveSse()
+        }
+    }
+
+    private fun startSseLoop() {
         val gen = sseGeneration.incrementAndGet()
         val currentApi = api
         UiKit.ioExecutor.execute {
-            var backoffMs = 1000L
+            var backoffMs = 1_000L
             while (sseGeneration.get() == gen && api === currentApi) {
                 try {
-                    // Ensure failover resolves an active reachable base URL first.
+                    // Fail over primary (LAN) <-> fallback (Tailscale) before subscribing to SSE.
                     val h = currentApi.hello()
                     hello = h
                     currentApi.streamEvents(
@@ -147,9 +199,17 @@ internal object AppSession {
                             activeSseCall = call
                             if (sseGeneration.get() != gen) call.cancel()
                         },
+                        onConnected = {
+                            if (sseGeneration.get() == gen) {
+                                backoffMs = 1_000L
+                                connected = true
+                                lastError = null
+                                notifyConnection(true, null)
+                            }
+                        },
                         onEvent = { eventType, data ->
                             if (sseGeneration.get() != gen) return@streamEvents
-                            backoffMs = 1000L
+                            backoffMs = 1_000L
                             val next = CockpitLogic.applySseEvent(overview, eventType, data)
                             updateOverview(next)
                         },
@@ -164,12 +224,19 @@ internal object AppSession {
                 } catch (_: InterruptedException) {
                     break
                 }
-                backoffMs = (backoffMs * 2).coerceAtMost(10_000L)
+                backoffMs = NotificationLogic.nextBackoffMs(backoffMs)
             }
         }
     }
 
     private fun stopSse() {
+        synchronized(sseLock) {
+            sseRunning = false
+        }
+        cancelActiveSse()
+    }
+
+    private fun cancelActiveSse() {
         sseGeneration.incrementAndGet()
         activeSseCall?.cancel()
         activeSseCall = null

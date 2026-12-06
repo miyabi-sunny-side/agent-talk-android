@@ -1,8 +1,11 @@
 package dev.miyabisun.agenttalk
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.text.TextUtils
@@ -16,6 +19,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import dev.miyabisun.agenttalk.UiKit.badge
@@ -33,12 +37,32 @@ class SettingsActivity : Activity() {
     private lateinit var primaryEdit: EditText
     private lateinit var fallbackEdit: EditText
     private lateinit var statusView: TextView
+    private lateinit var monitorSwitch: Switch
+    private lateinit var notifPermStatusView: TextView
+    private lateinit var notifPermActionBtn: TextView
+    private var requestedNotifOnce: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppSession.ensureLoaded(this)
         buildLayout()
         renderServers()
+        renderNotificationStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderNotificationStatus()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_POST_NOTIFICATIONS) {
+            renderNotificationStatus()
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                AgentMonitorService.sync(this)
+            }
+        }
     }
 
     private fun buildLayout() {
@@ -133,7 +157,107 @@ class SettingsActivity : Activity() {
         }
         col.addView(statusView, matchWrap(top = 8))
 
-        // Section 2: Theme
+        // Section 2: Background SSE monitoring & notifications
+        sectionTitle(col, getString(R.string.settings_monitor_section), top = 24)
+        val monitorCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = boxDrawable(R.color.surface_raised, R.color.border, radiusDp = 10)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val toggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+        }
+        val toggleMeta = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        toggleMeta.addView(
+            TextView(this).apply {
+                text = getString(R.string.settings_monitor_toggle)
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(getColor(R.color.on_surface))
+            },
+        )
+        toggleMeta.addView(
+            TextView(this).apply {
+                text = getString(R.string.settings_monitor_desc)
+                textSize = 12f
+                setTextColor(getColor(R.color.muted))
+            },
+            matchWrap(top = 2),
+        )
+        toggleRow.addView(toggleMeta, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        monitorSwitch = Switch(this).apply {
+            isChecked = AppSession.config.backgroundMonitor
+            contentDescription = getString(R.string.settings_monitor_toggle)
+            minWidth = dp(48)
+            minHeight = dp(48)
+            setOnCheckedChangeListener { _, isChecked ->
+                if (isChecked != AppSession.config.backgroundMonitor) {
+                    AppSession.applyConfig(
+                        this@SettingsActivity,
+                        AppSession.config.copy(backgroundMonitor = isChecked),
+                    )
+                    if (isChecked && !NotificationCenter.hasNotificationPermission(this@SettingsActivity)) {
+                        requestOrOpenNotificationPermission()
+                    }
+                    renderNotificationStatus()
+                }
+            }
+        }
+        toggleRow.addView(
+            monitorSwitch,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            },
+        )
+        monitorCard.addView(toggleRow)
+
+        val divider = View(this).apply { setBackgroundColor(getColor(R.color.border)) }
+        monitorCard.addView(
+            divider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(8)
+            },
+        )
+
+        val permRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+        }
+        notifPermStatusView = TextView(this).apply {
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        permRow.addView(notifPermStatusView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        notifPermActionBtn = TextView(this).apply {
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.on_surface))
+            background = rippleBox(R.color.surface_subtle, R.color.border_strong, radiusDp = 8)
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener {
+                if (NotificationCenter.hasNotificationPermission(this@SettingsActivity)) {
+                    NotificationCenter.openNotificationSettings(this@SettingsActivity)
+                } else {
+                    requestOrOpenNotificationPermission()
+                }
+            }
+        }
+        permRow.addView(
+            notifPermActionBtn,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            },
+        )
+        monitorCard.addView(permRow)
+        col.addView(monitorCard, matchWrap(top = 8))
+
+        // Section 3: Theme
         sectionTitle(col, "表示テーマ", top = 24)
         fieldLabel(col, "テーマ")
         val themeOptions = listOf(
@@ -156,7 +280,6 @@ class SettingsActivity : Activity() {
                             AppSession.config.copy(theme = chosen, themeExplicit = true),
                         )
                         UiKit.applyTheme(this@SettingsActivity, chosen)
-                        recreate()
                     }
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -417,4 +540,34 @@ class SettingsActivity : Activity() {
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(top)
         }
+
+    private fun renderNotificationStatus() {
+        val granted = NotificationCenter.hasNotificationPermission(this)
+        monitorSwitch.isChecked = AppSession.config.backgroundMonitor
+        if (granted) {
+            notifPermStatusView.text = getString(R.string.settings_notif_granted)
+            notifPermStatusView.setTextColor(getColor(R.color.done))
+            notifPermActionBtn.text = getString(R.string.settings_notif_channel_btn)
+        } else {
+            notifPermStatusView.text = getString(R.string.settings_notif_denied)
+            notifPermStatusView.setTextColor(getColor(R.color.danger))
+            notifPermActionBtn.text = getString(R.string.settings_notif_request_btn)
+        }
+    }
+
+    private fun requestOrOpenNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val missing = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (missing && (!requestedNotifOnce || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+                requestedNotifOnce = true
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+                return
+            }
+        }
+        NotificationCenter.openNotificationSettings(this)
+    }
+
+    companion object {
+        private const val REQ_POST_NOTIFICATIONS = 2001
+    }
 }

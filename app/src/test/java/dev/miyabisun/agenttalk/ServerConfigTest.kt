@@ -33,11 +33,18 @@ class ServerConfigTest {
             activeServerIndex = 1,
             theme = ThemePref.LIGHT,
             themeExplicit = true,
+            backgroundMonitor = false,
         )
         val parsed = ServerConfig.parse(original.toYaml())
         assertEquals(original, parsed)
         assertEquals(listOf("http://agent-talk.local:5002", "https://agent-talk.tailnet.ts.net"), parsed.servers[0].candidateUrls)
         assertEquals("別ホスト", parsed.activeServer.displayName)
+    }
+
+    @Test
+    fun backgroundMonitorDefaultsToTrueWhenOmittedFromYaml() {
+        val parsed = ServerConfig.parse("url: \"http://agent-talk.local:5002\"\n")
+        assertTrue(parsed.backgroundMonitor)
     }
 
     @Test

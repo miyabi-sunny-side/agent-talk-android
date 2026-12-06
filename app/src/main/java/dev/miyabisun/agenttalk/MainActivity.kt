@@ -1,10 +1,13 @@
 package dev.miyabisun.agenttalk
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.text.TextUtils
@@ -45,39 +48,54 @@ class MainActivity : Activity(), AppSession.Listener {
     private lateinit var connDot: View
     private lateinit var serverNameView: TextView
     private lateinit var filterRow: LinearLayout
+    private lateinit var notifBanner: LinearLayout
     private lateinit var errorBanner: LinearLayout
     private lateinit var errorTextView: TextView
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var listContainer: LinearLayout
-    private var appliedTheme: ThemePref = ThemePref.DARK
+    private var requestedNotifOnce: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppSession.ensureLoaded(this)
-        appliedTheme = AppSession.config.theme
         buildLayout()
         renderHeader()
         renderFilters()
+        renderNotifBanner()
         renderList()
+        forwardDeepLinkIfPresent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        forwardDeepLinkIfPresent(intent)
     }
 
     override fun onStart() {
         super.onStart()
         AppSession.ensureLoaded(this)
-        if (appliedTheme != AppSession.config.theme) {
-            appliedTheme = AppSession.config.theme
-            recreate()
-            return
-        }
         AppSession.addListener(this)
         AppSession.onActivityStarted()
+        AgentMonitorService.sync(this)
         renderHeader()
         renderFilters()
+        renderNotifBanner()
         renderList()
         AppSession.refreshNow {
             if (!isFinishing && !isDestroyed) swipeRefresh.isRefreshing = false
         }
         AppSession.refreshAuxData()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_POST_NOTIFICATIONS) {
+            renderNotifBanner()
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                AgentMonitorService.sync(this)
+            }
+        }
     }
 
     override fun onStop() {
@@ -186,6 +204,40 @@ class MainActivity : Activity(), AppSession.Listener {
         root.addView(filterScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         hairline(root)
 
+        // Notification permission prompt banner (visible only when background monitor is ON and permission is missing)
+        notifBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(getColor(R.color.work_subtle))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            visibility = View.GONE
+        }
+        notifBanner.addView(
+            TextView(this).apply {
+                text = getString(R.string.notif_permission_banner)
+                textSize = 13f
+                setTextColor(getColor(R.color.work))
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        notifBanner.addView(
+            TextView(this).apply {
+                text = getString(R.string.notif_permission_allow)
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(getColor(R.color.work))
+                background = rippleBox(R.color.surface_raised, R.color.work, radiusDp = 6)
+                minHeight = dp(48)
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setOnClickListener { promptNotificationPermission() }
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            },
+        )
+        root.addView(notifBanner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         // Connection error banner (visible only on failure)
         errorBanner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -266,6 +318,36 @@ class MainActivity : Activity(), AppSession.Listener {
         } else {
             errorBanner.visibility = View.VISIBLE
             errorTextView.text = getString(R.string.conn_error_fmt, error)
+        }
+    }
+
+    private fun renderNotifBanner() {
+        val shouldShow = AppSession.config.backgroundMonitor &&
+            !NotificationCenter.hasNotificationPermission(this)
+        notifBanner.visibility = if (shouldShow) View.VISIBLE else View.GONE
+    }
+
+    private fun promptNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val missing = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (missing && (!requestedNotifOnce || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+                requestedNotifOnce = true
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+                return
+            }
+        }
+        NotificationCenter.openNotificationSettings(this)
+    }
+
+    private fun forwardDeepLinkIfPresent(incoming: Intent?) {
+        val targetPane = incoming?.getStringExtra(DetailActivity.EXTRA_PANE_ID).orEmpty()
+        if (targetPane.isNotEmpty()) {
+            incoming?.removeExtra(DetailActivity.EXTRA_PANE_ID)
+            startActivity(
+                Intent(this, DetailActivity::class.java).apply {
+                    putExtra(DetailActivity.EXTRA_PANE_ID, targetPane)
+                },
+            )
         }
     }
 
@@ -707,8 +789,6 @@ class MainActivity : Activity(), AppSession.Listener {
                 if (chosen != AppSession.config.theme) {
                     AppSession.applyConfig(this, AppSession.config.copy(theme = chosen, themeExplicit = true))
                     UiKit.applyTheme(this, chosen)
-                    appliedTheme = chosen
-                    recreate()
                 }
             }
             .setNegativeButton("キャンセル", null)
@@ -882,4 +962,8 @@ class MainActivity : Activity(), AppSession.Listener {
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(top)
         }
+
+    companion object {
+        private const val REQ_POST_NOTIFICATIONS = 1001
+    }
 }

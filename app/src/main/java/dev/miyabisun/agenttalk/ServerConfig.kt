@@ -32,6 +32,7 @@ data class ServerConfig(
     val activeServerIndex: Int = 0,
     val theme: ThemePref = ThemePref.DARK,
     val themeExplicit: Boolean = false,
+    val backgroundMonitor: Boolean = true,
 ) {
     private val safeServers: List<ServerProfile>
         get() = servers.ifEmpty { listOf(ServerProfile()) }
@@ -86,6 +87,7 @@ data class ServerConfig(
         appendLine("active_server: $resolvedActiveIndex")
         appendLine("theme: ${quote(theme.key)}")
         appendLine("theme_explicit: $themeExplicit")
+        appendLine("background_monitor: $backgroundMonitor")
         appendLine("servers:")
         for (server in safeServers) {
             appendLine("  - name: ${quote(server.name)}")
@@ -184,12 +186,14 @@ data class ServerConfig(
 
             val activeIndex = (top["active_server"]?.toIntOrNull() ?: 0)
                 .coerceIn(0, parsedServers.lastIndex)
+            val backgroundMonitor = top["background_monitor"]?.lowercase() != "false"
 
             return ServerConfig(
                 servers = parsedServers,
                 activeServerIndex = activeIndex,
                 theme = theme,
                 themeExplicit = themeExplicit,
+                backgroundMonitor = backgroundMonitor,
             )
         }
 

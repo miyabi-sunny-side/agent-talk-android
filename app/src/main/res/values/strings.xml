@@ -64,4 +64,23 @@
     <string name="update_permission_msg">初回のみ、設定画面で「この提供元のアプリを許可」をオンにして戻ってから、もう一度更新を実行してください。</string>
     <string name="update_open_settings">設定を開く</string>
     <string name="update_failed">更新の確認・適用に失敗しました: %1$s</string>
+    <string name="channel_approval_name">承認待ち</string>
+    <string name="channel_approval_desc">エージェントが操作の承認を求めているときの通知</string>
+    <string name="channel_completion_name">完了</string>
+    <string name="channel_completion_desc">サブエージェントを含む作業が本当に完了したときの通知</string>
+    <string name="channel_monitor_name">接続常駐</string>
+    <string name="channel_monitor_desc">agent-talkd との SSE 監視接続の常駐表示</string>
+    <string name="notif_approval_title_fmt">承認待ち: %1$s</string>
+    <string name="notif_completion_title_fmt">完了: %1$s</string>
+    <string name="notif_monitor_title">agent-talk 監視中</string>
+    <string name="notif_approve_failed_fmt">Enter 送信失敗: %1$s</string>
+    <string name="notif_permission_banner">通知が未許可のため承認・完了通知が届きません</string>
+    <string name="notif_permission_allow">許可する</string>
+    <string name="settings_monitor_section">バックグラウンド監視・通知</string>
+    <string name="settings_monitor_toggle">バックグラウンド監視（SSE 常駐）</string>
+    <string name="settings_monitor_desc">アプリを閉じている間も承認待ち・完了を通知します</string>
+    <string name="settings_notif_granted">通知権限: 許可済み</string>
+    <string name="settings_notif_denied">通知権限: 未許可</string>
+    <string name="settings_notif_request_btn">通知権限を許可</string>
+    <string name="settings_notif_channel_btn">通知チャンネル設定</string>
 </resources>

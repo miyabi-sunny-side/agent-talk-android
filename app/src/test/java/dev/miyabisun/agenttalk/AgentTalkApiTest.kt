@@ -92,4 +92,27 @@ class AgentTalkApiTest {
             assertEquals(409, e.httpStatus)
         }
     }
+
+    @Test
+    fun streamEventsFailsOverFromUnreachablePrimaryToFallback() {
+        val deadUrl = "http://127.0.0.1:1"
+        val liveUrl = server.url("").toString().trimEnd('/')
+        server.enqueue(
+            MockResponse()
+                .addHeader("Content-Type", "text/event-stream")
+                .setBody("event: snapshot\ndata: {\"agents\":[],\"workspaces\":[],\"tabs\":[]}\n\n"),
+        )
+        val api = AgentTalkApi(listOf(deadUrl, liveUrl))
+        val events = mutableListOf<Pair<String, String>>()
+        var connected = false
+        api.streamEvents(
+            onCallCreated = {},
+            onConnected = { connected = true },
+            onEvent = { type, data -> events += type to data },
+        )
+        assertTrue(connected)
+        assertEquals(liveUrl, api.activeBaseUrl)
+        assertEquals(1, events.size)
+        assertEquals("snapshot", events[0].first)
+    }
 }

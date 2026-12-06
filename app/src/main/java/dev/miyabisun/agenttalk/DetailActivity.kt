@@ -2,6 +2,7 @@ package dev.miyabisun.agenttalk
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Bundle
@@ -94,10 +95,25 @@ class DetailActivity : Activity(), AppSession.Listener {
         loadActiveContent(force = true)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val nextPane = intent.getStringExtra(EXTRA_PANE_ID).orEmpty()
+        if (nextPane.isNotEmpty() && nextPane != paneId) {
+            selectPane(nextPane)
+        } else if (paneId.isNotEmpty()) {
+            NotificationCenter.cancelForPane(this, paneId)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         AppSession.addListener(this)
         AppSession.onActivityStarted()
+        AgentMonitorService.sync(this)
+        if (paneId.isNotEmpty()) {
+            NotificationCenter.cancelForPane(this, paneId)
+        }
         AppSession.refreshAuxData()
         renderHeaderAndXray()
         if (activeTab == ViewTab.TERMINAL) {
@@ -182,6 +198,7 @@ class DetailActivity : Activity(), AppSession.Listener {
     private fun selectPane(nextPaneId: String) {
         disconnectTerminalWs()
         paneId = nextPaneId
+        NotificationCenter.cancelForPane(this, nextPaneId)
         xrayExpanded = null
         conversationMessages = emptyList()
         olderCursor = null
