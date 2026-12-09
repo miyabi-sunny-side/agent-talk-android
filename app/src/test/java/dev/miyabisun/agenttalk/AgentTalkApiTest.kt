@@ -115,4 +115,61 @@ class AgentTalkApiTest {
         assertEquals(1, events.size)
         assertEquals("snapshot", events[0].first)
     }
+
+    @Test
+    fun fetchesProjectsAndStartsPaneWithTabOrWorkspacePlacement() {
+        val baseUrl = server.url("").toString().trimEnd('/')
+        val api = AgentTalkApi(listOf(baseUrl))
+
+        server.enqueue(
+            MockResponse().setBody(
+                """{"projects":[{"name":"agent-talkd","project":"sunny-side/agent-talkd","cwd":"/home/u/agent-talkd/main","sources":["local","pane"],"active_panes":1,"ready_tasks":2}]}""",
+            ),
+        )
+        val projects = api.projects()
+        assertEquals("/api/projects", server.takeRequest().path)
+        assertEquals(1, projects.size)
+        assertEquals("agent-talkd", projects[0].name)
+        assertEquals(2, projects[0].readyTasks)
+
+        server.enqueue(MockResponse().setResponseCode(404).setBody("not found"))
+        try {
+            api.projects()
+            fail("Expected 404 AgentTalkApiException")
+        } catch (e: AgentTalkApiException) {
+            assertEquals(404, e.httpStatus)
+        }
+        assertEquals("/api/projects", server.takeRequest().path)
+
+        server.enqueue(MockResponse().setBody("""{"pane_id":"w1:p9","started":true}"""))
+        val tabLaunch = api.startPane(
+            presetId = "agy",
+            kind = "agy",
+            cwd = "/home/u/agent-talkd/main",
+            name = "agent-talkd-2",
+            workspaceId = "w1",
+        )
+        assertEquals("w1:p9", tabLaunch.paneId)
+        val tabReq = server.takeRequest()
+        assertEquals("/api/panes", tabReq.path)
+        val tabBody = JSONObject(tabReq.body.readUtf8())
+        assertEquals("tab", tabBody.getJSONObject("placement").getString("kind"))
+        assertEquals("w1", tabBody.getJSONObject("placement").getString("workspace_id"))
+        assertEquals("agy", tabBody.getString("preset_id"))
+        assertEquals("agent-talkd-2", tabBody.getString("name"))
+
+        server.enqueue(MockResponse().setBody("""{"pane_id":"w2:p1","started":true}"""))
+        api.startPane(
+            presetId = null,
+            kind = "codex",
+            cwd = "/home/u/custom",
+            name = "custom",
+            workspaceId = null,
+        )
+        val wsReq = server.takeRequest()
+        val wsBody = JSONObject(wsReq.body.readUtf8())
+        assertEquals("workspace", wsBody.getJSONObject("placement").getString("kind"))
+        assertTrue(!wsBody.has("preset_id"))
+        assertEquals("codex", wsBody.getString("kind"))
+    }
 }

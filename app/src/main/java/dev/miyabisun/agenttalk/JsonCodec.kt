@@ -196,6 +196,27 @@ object JsonCodec {
     fun parseKinds(raw: String): List<String> =
         parseStringList(JSONObject(raw).optJSONArray("kinds"))
 
+    fun parseProjects(raw: String): List<ProjectCandidate> {
+        val arr = JSONObject(raw).optJSONArray("projects") ?: return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name", "").trim()
+                if (name.isEmpty()) continue
+                add(
+                    ProjectCandidate(
+                        name = name,
+                        project = obj.optNullableString("project"),
+                        cwd = obj.optNullableString("cwd"),
+                        sources = parseStringList(obj.optJSONArray("sources")),
+                        activePanes = obj.optInt("active_panes", 0).coerceAtLeast(0),
+                        readyTasks = obj.optInt("ready_tasks", 0).coerceAtLeast(0),
+                    ),
+                )
+            }
+        }
+    }
+
     fun parseLaunchResult(raw: String): LaunchResult {
         val obj = JSONObject(raw)
         return LaunchResult(

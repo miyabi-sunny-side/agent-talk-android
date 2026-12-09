@@ -9,8 +9,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -796,29 +798,472 @@ class MainActivity : Activity(), AppSession.Listener {
     }
 
     private fun openLaunchDialog() {
-        val api = AppSession.api
-        if (AppSession.presets.isNotEmpty()) {
-            showLaunchSheet(AppSession.presets)
-            return
-        }
-        UiKit.ioExecutor.execute {
-            val loaded = runCatching { api.presets() }.getOrDefault(emptyList())
-            UiKit.mainHandler.post {
-                if (isFinishing || isDestroyed) return@post
-                AppSession.presets = loaded
-                showLaunchSheet(loaded)
-            }
-        }
+        showLaunchSheet(
+            initialPresets = AppSession.presets,
+            initialProjects = AppSession.projects,
+        )
     }
 
-    private fun showLaunchSheet(presets: List<LaunchPreset>) {
-        showBottomSheet("新規エージェントを起動") { body, dialog ->
-            val sortedPresets = presets.sortedBy { it.order }
-            var selectedPreset: LaunchPreset? = sortedPresets.firstOrNull()
+    private fun showLaunchSheet(
+        initialPresets: List<LaunchPreset>,
+        initialProjects: List<ProjectCandidate>,
+    ) {
+        val api = AppSession.api
+        val overview = AppSession.overview
+        val workspaces = overview.workspaces
+        val placementOptions = LaunchLogic.buildPlacementOptions(workspaces)
+        val initialPlacementIdx = LaunchLogic.defaultPlacementIndex(
+            workspaces = workspaces,
+            lastWorkspaceId = AppSession.lastLaunchWorkspaceId(this),
+        )
 
-            val presetLabels = sortedPresets.map { "${it.name} (${it.kind})" }
-            val cwdEdit = EditText(this).apply {
-                setText(selectedPreset?.cwd.orEmpty())
+        var sortedPresets = initialPresets.sortedBy { it.order }
+        var selectedPreset: LaunchPreset? = sortedPresets.firstOrNull()
+        var serverProjects: List<ProjectCandidate> = initialProjects
+        var projectsLoading = initialProjects.isEmpty()
+        var projectsFallback = false
+        var projectQuery = ""
+        var selectedProjectKey: String? = null
+        var projectListOpen = true
+        var showAllProjects = false
+
+        fun existingNames(): List<String> =
+            AppSession.overview.agents.mapNotNull { it.name.trim().takeIf(String::isNotEmpty) }
+
+        val initialCwd = LaunchLogic.resolveInitialCwd(overview, sortedPresets)
+        var autoSuggestedName = LaunchLogic.suggestPaneName(
+            LaunchLogic.deriveBaseNameFromCwd(initialCwd),
+            existingNames(),
+        )
+        var nameEditedByUser = false
+        var cwdEditedByUser = false
+        var kindEditedByUser = false
+
+        var programmaticSearchUpdate = false
+        var programmaticCwdUpdate = false
+        var programmaticNameUpdate = false
+        var programmaticKindUpdate = false
+
+        fun allProjects(): List<ProjectCandidate> =
+            LaunchLogic.mergeWithFallbackProjects(serverProjects, AppSession.overview, sortedPresets)
+
+        lateinit var cwdEdit: EditText
+        lateinit var kindEdit: EditText
+        lateinit var nameEdit: EditText
+        lateinit var placementSpinner: Spinner
+        lateinit var presetSection: LinearLayout
+        lateinit var presetSpinner: Spinner
+        lateinit var projectSearchEdit: EditText
+        lateinit var projectClearBtn: TextView
+        lateinit var projectStatusView: TextView
+        lateinit var projectListContainer: LinearLayout
+
+        fun setCwdProgrammatically(value: String) {
+            programmaticCwdUpdate = true
+            cwdEdit.setText(value)
+            cwdEdit.setSelection(cwdEdit.text.length)
+            programmaticCwdUpdate = false
+        }
+
+        fun setNameProgrammatically(value: String) {
+            programmaticNameUpdate = true
+            nameEdit.setText(value)
+            nameEdit.setSelection(nameEdit.text.length)
+            programmaticNameUpdate = false
+        }
+
+        fun setKindProgrammatically(value: String) {
+            programmaticKindUpdate = true
+            kindEdit.setText(value)
+            kindEdit.setSelection(kindEdit.text.length)
+            programmaticKindUpdate = false
+        }
+
+        fun setSearchProgrammatically(value: String) {
+            programmaticSearchUpdate = true
+            projectSearchEdit.setText(value)
+            projectSearchEdit.setSelection(projectSearchEdit.text.length)
+            programmaticSearchUpdate = false
+        }
+
+        fun updateAutoName(baseName: String, force: Boolean = false) {
+            val current = nameEdit.text.toString()
+            if (!force && !LaunchLogic.shouldAutoUpdatePaneName(current, autoSuggestedName, nameEditedByUser)) {
+                return
+            }
+            val next = LaunchLogic.suggestPaneName(baseName, existingNames())
+            autoSuggestedName = next
+            setNameProgrammatically(next)
+            if (force) nameEditedByUser = false
+        }
+
+        fun buildCandidateSubtext(candidate: ProjectCandidate): String =
+            LaunchLogic.formatCandidateSubtext(candidate).ifEmpty {
+                getString(R.string.launch_project_no_cwd)
+            }
+
+        lateinit var renderProjectsSection: () -> Unit
+
+        fun selectProject(candidate: ProjectCandidate) {
+            selectedProjectKey = LaunchLogic.candidateKey(candidate)
+            val displayQuery = candidate.project?.takeIf { it.isNotBlank() } ?: candidate.name
+            projectQuery = displayQuery
+            setSearchProgrammatically(displayQuery)
+            projectListOpen = false
+            showAllProjects = false
+            if (!candidate.cwd.isNullOrBlank()) {
+                setCwdProgrammatically(candidate.cwd)
+                cwdEditedByUser = true
+            } else {
+                Toast.makeText(this, R.string.launch_project_no_cwd_toast, Toast.LENGTH_SHORT).show()
+                cwdEdit.requestFocus()
+            }
+            if (LaunchLogic.shouldAutoUpdatePaneName(nameEdit.text.toString(), autoSuggestedName, nameEditedByUser)) {
+                updateAutoName(candidate.name, force = true)
+            }
+            renderProjectsSection()
+        }
+
+        fun buildCandidateRow(candidate: ProjectCandidate, isSelected: Boolean, isCollapsedSummary: Boolean): View {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rippleBox(
+                    fillColorRes = if (isSelected) R.color.accent_subtle else R.color.surface,
+                    strokeColorRes = if (isSelected) R.color.accent else R.color.border,
+                    radiusDp = 8,
+                )
+                minimumHeight = dp(48)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setOnClickListener {
+                    if (isCollapsedSummary) {
+                        projectQuery = ""
+                        setSearchProgrammatically("")
+                        projectListOpen = true
+                        renderProjectsSection()
+                        projectSearchEdit.requestFocus()
+                    } else {
+                        selectProject(candidate)
+                    }
+                }
+            }
+
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            topRow.addView(
+                TextView(this).apply {
+                    text = candidate.name
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(getColor(R.color.on_surface))
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            if (isSelected) {
+                topRow.addView(
+                    badge(
+                        getString(R.string.launch_project_selected_badge),
+                        R.color.accent,
+                        R.color.on_accent,
+                        null,
+                    ),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(6)
+                    },
+                )
+            }
+            if (!isCollapsedSummary && candidate.readyTasks > 0) {
+                topRow.addView(
+                    badge(
+                        getString(R.string.launch_badge_ready_fmt, candidate.readyTasks),
+                        R.color.done_subtle,
+                        R.color.done,
+                        R.color.done,
+                        mono = true,
+                    ),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(6)
+                    },
+                )
+            }
+            if (!isCollapsedSummary && candidate.activePanes > 0) {
+                topRow.addView(
+                    badge(
+                        getString(R.string.launch_badge_active_fmt, candidate.activePanes),
+                        R.color.sub_subtle,
+                        R.color.sub,
+                        R.color.sub,
+                        mono = true,
+                    ),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(6)
+                    },
+                )
+            }
+            if (isCollapsedSummary) {
+                topRow.addView(
+                    TextView(this).apply {
+                        text = getString(R.string.launch_project_change)
+                        textSize = 13f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(getColor(R.color.accent))
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(8)
+                    },
+                )
+            }
+            row.addView(topRow)
+
+            row.addView(
+                TextView(this).apply {
+                    text = buildCandidateSubtext(candidate)
+                    textSize = 12f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(getColor(R.color.muted))
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.MIDDLE
+                },
+                matchWrap(top = 2),
+            )
+            return row
+        }
+
+        renderProjectsSection = {
+            val all = allProjects()
+            val matchedByKey = all.firstOrNull { LaunchLogic.candidateKey(it) == selectedProjectKey }
+            val matched = matchedByKey ?: LaunchLogic.findMatchingProjectByCwd(all, cwdEdit.text.toString())
+            val effectiveKey = matched?.let(LaunchLogic::candidateKey)
+
+            projectClearBtn.visibility = if (projectQuery.isNotEmpty() || selectedProjectKey != null) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+
+            projectStatusView.text = when {
+                projectsLoading && all.isEmpty() -> getString(R.string.launch_project_loading)
+                projectsFallback && all.isNotEmpty() -> getString(R.string.launch_project_fallback_status)
+                all.isNotEmpty() -> getString(R.string.launch_project_count_fmt, all.size)
+                else -> getString(R.string.launch_project_direct_status)
+            }
+
+            projectListContainer.removeAllViews()
+
+            if (!projectListOpen && matched != null) {
+                projectListContainer.addView(
+                    buildCandidateRow(matched, isSelected = true, isCollapsedSummary = true),
+                    matchWrap(top = 8),
+                )
+            } else {
+                val filtered = LaunchLogic.filterProjects(all, projectQuery)
+                if (filtered.isEmpty()) {
+                    if (projectQuery.isNotBlank()) {
+                        projectListContainer.addView(
+                            TextView(this).apply {
+                                text = getString(R.string.launch_project_no_match)
+                                textSize = 12f
+                                setTextColor(getColor(R.color.muted))
+                                setPadding(dp(4), dp(8), dp(4), dp(4))
+                            },
+                        )
+                    }
+                } else {
+                    val limit = if (showAllProjects || projectQuery.isNotBlank()) {
+                        MAX_VISIBLE_PROJECTS
+                    } else {
+                        DEFAULT_VISIBLE_PROJECTS
+                    }
+                    val visible = filtered.take(limit)
+                    visible.forEachIndexed { idx, candidate ->
+                        val isSelected = effectiveKey != null && LaunchLogic.candidateKey(candidate) == effectiveKey
+                        projectListContainer.addView(
+                            buildCandidateRow(candidate, isSelected = isSelected, isCollapsedSummary = false),
+                            matchWrap(top = if (idx == 0) 8 else 6),
+                        )
+                    }
+                    if (projectQuery.isBlank() && filtered.size > DEFAULT_VISIBLE_PROJECTS) {
+                        val remaining = (filtered.size - DEFAULT_VISIBLE_PROJECTS).coerceAtLeast(0)
+                        val toggleLabel = if (showAllProjects) {
+                            getString(R.string.launch_project_collapse)
+                        } else {
+                            getString(R.string.launch_project_more_fmt, remaining)
+                        }
+                        projectListContainer.addView(
+                            TextView(this).apply {
+                                text = toggleLabel
+                                textSize = 13f
+                                typeface = Typeface.DEFAULT_BOLD
+                                setTextColor(getColor(R.color.accent))
+                                gravity = Gravity.CENTER
+                                minHeight = dp(48)
+                                background = ripple()
+                                setOnClickListener {
+                                    showAllProjects = !showAllProjects
+                                    renderProjectsSection()
+                                }
+                            },
+                            matchWrap(top = 4),
+                        )
+                    }
+                }
+            }
+
+            if (projectsFallback) {
+                projectListContainer.addView(
+                    TextView(this).apply {
+                        text = if (all.isNotEmpty()) {
+                            getString(R.string.launch_project_fallback_note)
+                        } else {
+                            getString(R.string.launch_project_fallback_empty_note)
+                        }
+                        textSize = 12f
+                        setTextColor(getColor(R.color.muted))
+                        setPadding(dp(2), dp(6), dp(2), 0)
+                    },
+                )
+            }
+        }
+
+        fun populatePresetSpinner() {
+            presetSection.removeAllViews()
+            if (sortedPresets.isEmpty()) {
+                presetSection.visibility = View.GONE
+                return
+            }
+            presetSection.visibility = View.VISIBLE
+            presetSection.addView(labelView(getString(R.string.launch_preset_label), top = 12))
+            val labels = sortedPresets.map { "${it.name} (${it.kind})" } +
+                listOf(getString(R.string.launch_preset_custom))
+            val initialPos = selectedPreset?.let { sel ->
+                sortedPresets.indexOfFirst { it.id == sel.id }.takeIf { it >= 0 }
+            } ?: sortedPresets.size
+            var lastPresetSpinnerPos = initialPos
+            presetSpinner = Spinner(this).apply {
+                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                minimumHeight = dp(48)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                adapter = themedSpinnerAdapter(labels)
+                setSelection(initialPos, false)
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(
+                        parent: android.widget.AdapterView<*>?,
+                        view: View?,
+                        pos: Int,
+                        id: Long,
+                    ) {
+                        if (pos == lastPresetSpinnerPos) return
+                        lastPresetSpinnerPos = pos
+                        val prevPresetCwd = selectedPreset?.cwd
+                        val chosen = sortedPresets.getOrNull(pos)
+                        selectedPreset = chosen
+                        if (chosen != null) {
+                            setKindProgrammatically(chosen.kind)
+                            kindEditedByUser = false
+                            if (LaunchLogic.shouldApplyPresetCwd(
+                                    currentCwd = cwdEdit.text.toString(),
+                                    previousPresetCwd = prevPresetCwd,
+                                    cwdEditedByUser = cwdEditedByUser,
+                                    nextPresetCwd = chosen.cwd,
+                                )
+                            ) {
+                                val nextCwd = chosen.cwd.orEmpty()
+                                setCwdProgrammatically(nextCwd)
+                                updateAutoName(LaunchLogic.deriveBaseNameFromCwd(nextCwd))
+                            }
+                        } else {
+                            kindEdit.requestFocus()
+                        }
+                    }
+
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                }
+            }
+            presetSection.addView(presetSpinner, matchWrap(top = 4))
+        }
+
+        val dialog = showBottomSheet(
+            title = getString(R.string.launch_sheet_title),
+            maxHeightRatio = 0.84f,
+            footerBuilder = { footer, dlg ->
+                val launchBtn = TextView(this).apply {
+                    text = getString(R.string.launch_submit)
+                    textSize = 15f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(getColor(R.color.on_accent))
+                    background = rippleBox(R.color.accent, null, radiusDp = 8)
+                    gravity = Gravity.CENTER
+                    minHeight = dp(48)
+                    setOnClickListener { btn ->
+                        val cwd = cwdEdit.text.toString().trim()
+                        val kind = kindEdit.text.toString().trim()
+                        val name = nameEdit.text.toString().trim().ifEmpty { null }
+                        if (cwd.isEmpty()) {
+                            Toast.makeText(this@MainActivity, R.string.launch_cwd_required, Toast.LENGTH_SHORT).show()
+                            cwdEdit.requestFocus()
+                            return@setOnClickListener
+                        }
+                        val resolvedPresetId = LaunchLogic.resolveLaunchPresetId(selectedPreset, kind)
+                        if (resolvedPresetId == null && kind.isEmpty()) {
+                            Toast.makeText(this@MainActivity, R.string.launch_kind_required, Toast.LENGTH_SHORT).show()
+                            kindEdit.requestFocus()
+                            return@setOnClickListener
+                        }
+                        val selectedPlacement = placementOptions.getOrNull(placementSpinner.selectedItemPosition)
+                        val wsId = selectedPlacement?.workspaceId
+                        btn.isEnabled = false
+                        (btn as TextView).text = getString(R.string.launch_submitting)
+                        UiKit.ioExecutor.execute {
+                            val res = runCatching {
+                                api.startPane(
+                                    presetId = resolvedPresetId,
+                                    kind = kind.ifEmpty { null },
+                                    cwd = cwd,
+                                    name = name,
+                                    workspaceId = wsId,
+                                )
+                            }
+                            UiKit.mainHandler.post {
+                                if (isFinishing || isDestroyed) return@post
+                                res.onSuccess { launched ->
+                                    if (!wsId.isNullOrBlank()) {
+                                        AppSession.saveLastLaunchWorkspaceId(this@MainActivity, wsId)
+                                    }
+                                    dlg.dismiss()
+                                    if (!launched.started && !launched.message.isNullOrBlank()) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "pane 作成済み: ${launched.message}",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    } else {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "pane を起動しました (${launched.paneId})",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                    AppSession.refreshNow {
+                                        val found = AppSession.overview.agents.firstOrNull { it.paneId == launched.paneId }
+                                        if (found != null) openDetail(found)
+                                    }
+                                }.onFailure { err ->
+                                    btn.isEnabled = true
+                                    btn.text = getString(R.string.launch_submit)
+                                    Toast.makeText(this@MainActivity, "起動失敗: ${err.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
+                }
+                footer.addView(launchBtn, matchWrap())
+            },
+        ) { body, _ ->
+            cwdEdit = EditText(this).apply {
+                setText(initialCwd)
                 hint = "/home/user/projects/..."
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                 textSize = 14f
@@ -829,8 +1274,23 @@ class MainActivity : Activity(), AppSession.Listener {
                 minHeight = dp(48)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isSingleLine = true
+                addTextChangedListener(
+                    object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                        override fun afterTextChanged(s: Editable?) {
+                            if (programmaticCwdUpdate) return
+                            cwdEditedByUser = true
+                            val raw = s?.toString().orEmpty()
+                            val matched = LaunchLogic.findMatchingProjectByCwd(allProjects(), raw)
+                            selectedProjectKey = matched?.let(LaunchLogic::candidateKey)
+                            updateAutoName(LaunchLogic.deriveBaseNameFromCwd(raw))
+                            renderProjectsSection()
+                        }
+                    },
+                )
             }
-            val kindEdit = EditText(this).apply {
+            kindEdit = EditText(this).apply {
                 setText(selectedPreset?.kind ?: "agy")
                 hint = "agy / codex / claude"
                 inputType = InputType.TYPE_CLASS_TEXT
@@ -841,9 +1301,20 @@ class MainActivity : Activity(), AppSession.Listener {
                 minHeight = dp(48)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isSingleLine = true
+                addTextChangedListener(
+                    object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                        override fun afterTextChanged(s: Editable?) {
+                            if (programmaticKindUpdate) return
+                            kindEditedByUser = true
+                        }
+                    },
+                )
             }
-            val nameEdit = EditText(this).apply {
-                hint = "省略時は自動命名"
+            nameEdit = EditText(this).apply {
+                setText(autoSuggestedName)
+                hint = getString(R.string.launch_name_hint)
                 inputType = InputType.TYPE_CLASS_TEXT
                 textSize = 14f
                 setTextColor(getColor(R.color.on_surface))
@@ -852,102 +1323,199 @@ class MainActivity : Activity(), AppSession.Listener {
                 minHeight = dp(48)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isSingleLine = true
+                addTextChangedListener(
+                    object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                        override fun afterTextChanged(s: Editable?) {
+                            if (programmaticNameUpdate) return
+                            nameEditedByUser = true
+                        }
+                    },
+                )
             }
 
-            if (sortedPresets.isNotEmpty()) {
-                body.addView(labelView("起動プリセット"))
-                val spinner = Spinner(this).apply {
-                    background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
-                    minimumHeight = dp(48)
-                    setPadding(dp(12), dp(6), dp(12), dp(6))
-                    adapter = themedSpinnerAdapter(presetLabels)
-                    onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-                        override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                            val p = sortedPresets.getOrNull(pos) ?: return
-                            selectedPreset = p
-                            kindEdit.setText(p.kind)
-                            if (!p.cwd.isNullOrBlank()) cwdEdit.setText(p.cwd)
-                        }
-                        override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            // Section 1: Project picker (search + selectable candidates)
+            val projectHeaderRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            projectHeaderRow.addView(
+                TextView(this).apply {
+                    text = getString(R.string.launch_project_label)
+                    textSize = 13f
+                    setTextColor(getColor(R.color.muted))
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            projectStatusView = TextView(this).apply {
+                textSize = 12f
+                fontFeatureSettings = "tnum"
+                setTextColor(getColor(R.color.muted))
+            }
+            projectHeaderRow.addView(projectStatusView)
+            body.addView(projectHeaderRow, matchWrap(top = 4))
+
+            val searchBox = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                minimumHeight = dp(48)
+            }
+            projectSearchEdit = EditText(this).apply {
+                hint = getString(R.string.launch_project_search_hint)
+                inputType = InputType.TYPE_CLASS_TEXT
+                textSize = 14f
+                setTextColor(getColor(R.color.on_surface))
+                setHintTextColor(getColor(R.color.muted))
+                background = null
+                minHeight = dp(48)
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+                isSingleLine = true
+                setOnFocusChangeListener { _, hasFocus ->
+                    if (hasFocus && !projectListOpen) {
+                        projectListOpen = true
+                        renderProjectsSection()
                     }
                 }
-                body.addView(spinner, matchWrap(top = 4))
+                addTextChangedListener(
+                    object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                        override fun afterTextChanged(s: Editable?) {
+                            if (programmaticSearchUpdate) return
+                            projectQuery = s?.toString().orEmpty()
+                            selectedProjectKey = null
+                            projectListOpen = true
+                            showAllProjects = false
+                            renderProjectsSection()
+                        }
+                    },
+                )
             }
+            searchBox.addView(
+                projectSearchEdit,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            projectClearBtn = TextView(this).apply {
+                text = "×"
+                textSize = 18f
+                setTextColor(getColor(R.color.muted))
+                gravity = Gravity.CENTER
+                minWidth = dp(48)
+                minHeight = dp(48)
+                contentDescription = getString(R.string.launch_project_clear_desc)
+                background = ripple()
+                visibility = View.GONE
+                setOnClickListener {
+                    projectQuery = ""
+                    selectedProjectKey = null
+                    projectListOpen = true
+                    showAllProjects = false
+                    setSearchProgrammatically("")
+                    renderProjectsSection()
+                    projectSearchEdit.requestFocus()
+                }
+            }
+            searchBox.addView(projectClearBtn)
+            body.addView(searchBox, matchWrap(top = 4))
 
-            val workspaces = AppSession.overview.workspaces
-            val placementLabels = listOf("新しいワークスペース") + workspaces.map { "タブ追加: ${it.label.ifBlank { it.id }}" }
-            body.addView(labelView("配置先", top = 12))
-            val placementSpinner = Spinner(this).apply {
+            projectListContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            body.addView(projectListContainer, matchWrap())
+
+            // Divider between project picker and target fields
+            body.addView(
+                View(this).apply { setBackgroundColor(getColor(R.color.border)) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    topMargin = dp(16)
+                    bottomMargin = dp(4)
+                },
+            )
+
+            // Section 2: Working directory & editable pane name
+            body.addView(labelView(getString(R.string.launch_cwd_label), top = 8))
+            body.addView(cwdEdit, matchWrap(top = 4))
+
+            body.addView(labelView(getString(R.string.launch_name_label), top = 12))
+            body.addView(nameEdit, matchWrap(top = 4))
+
+            // Divider between target fields and placement/runtime
+            body.addView(
+                View(this).apply { setBackgroundColor(getColor(R.color.border)) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    topMargin = dp(16)
+                    bottomMargin = dp(4)
+                },
+            )
+
+            // Section 3: Placement, preset & CLI kind
+            body.addView(labelView(getString(R.string.launch_placement_label), top = 8))
+            placementSpinner = Spinner(this).apply {
                 background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
                 minimumHeight = dp(48)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
-                adapter = themedSpinnerAdapter(placementLabels)
+                adapter = themedSpinnerAdapter(placementOptions.map { it.label })
+                setSelection(initialPlacementIdx, false)
             }
             body.addView(placementSpinner, matchWrap(top = 4))
 
-            body.addView(labelView("エージェント種別", top = 12))
+            presetSection = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            body.addView(presetSection, matchWrap())
+            populatePresetSpinner()
+
+            body.addView(labelView(getString(R.string.launch_kind_label), top = 12))
             body.addView(kindEdit, matchWrap(top = 4))
 
-            body.addView(labelView("作業ディレクトリ（cwd）", top = 12))
-            body.addView(cwdEdit, matchWrap(top = 4))
+            renderProjectsSection()
+        }
 
-            body.addView(labelView("名前（任意）", top = 12))
-            body.addView(nameEdit, matchWrap(top = 4))
-
-            val launchBtn = TextView(this).apply {
-                text = "起動する"
-                textSize = 15f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(getColor(R.color.on_accent))
-                background = rippleBox(R.color.accent, null, radiusDp = 8)
-                gravity = Gravity.CENTER
-                minHeight = dp(48)
-                setOnClickListener { btn ->
-                    val cwd = cwdEdit.text.toString().trim()
-                    val kind = kindEdit.text.toString().trim()
-                    val name = nameEdit.text.toString().trim().ifEmpty { null }
-                    if (cwd.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "作業ディレクトリを入力してください", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    val wsIdx = placementSpinner.selectedItemPosition - 1
-                    val wsId = if (wsIdx in workspaces.indices) workspaces[wsIdx].id else null
-                    btn.isEnabled = false
-                    (btn as TextView).text = "起動中…"
-                    val api = AppSession.api
-                    UiKit.ioExecutor.execute {
-                        val res = runCatching {
-                            api.startPane(
-                                presetId = selectedPreset?.id,
-                                kind = kind.ifEmpty { null },
-                                cwd = cwd,
-                                name = name,
-                                workspaceId = wsId,
-                            )
-                        }
-                        UiKit.mainHandler.post {
-                            if (isFinishing || isDestroyed) return@post
-                            res.onSuccess { launched ->
-                                dialog.dismiss()
-                                if (!launched.started && !launched.message.isNullOrBlank()) {
-                                    Toast.makeText(this@MainActivity, "pane 作成済み: ${launched.message}", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(this@MainActivity, "pane を起動しました (${launched.paneId})", Toast.LENGTH_SHORT).show()
-                                }
-                                AppSession.refreshNow {
-                                    val found = AppSession.overview.agents.firstOrNull { it.paneId == launched.paneId }
-                                    if (found != null) openDetail(found)
-                                }
-                            }.onFailure { err ->
-                                btn.isEnabled = true
-                                btn.text = "起動する"
-                                Toast.makeText(this@MainActivity, "起動失敗: ${err.message}", Toast.LENGTH_LONG).show()
+        // Refresh projects (and presets if uncached) asynchronously without blocking the sheet.
+        UiKit.ioExecutor.execute {
+            val loadedPresets = if (initialPresets.isEmpty()) {
+                runCatching { api.presets() }.getOrNull()
+            } else {
+                null
+            }
+            val loadedProjects = runCatching { api.projects() }
+            UiKit.mainHandler.post {
+                if (isFinishing || isDestroyed || !dialog.isShowing) return@post
+                if (loadedPresets != null && loadedPresets.isNotEmpty()) {
+                    AppSession.presets = loadedPresets
+                    sortedPresets = loadedPresets.sortedBy { it.order }
+                    if (!kindEditedByUser) {
+                        val first = sortedPresets.firstOrNull()
+                        selectedPreset = first
+                        if (first != null) {
+                            setKindProgrammatically(first.kind)
+                            if (LaunchLogic.shouldApplyPresetCwd(
+                                    currentCwd = cwdEdit.text.toString(),
+                                    previousPresetCwd = null,
+                                    cwdEditedByUser = cwdEditedByUser,
+                                    nextPresetCwd = first.cwd,
+                                )
+                            ) {
+                                val nextCwd = first.cwd.orEmpty()
+                                setCwdProgrammatically(nextCwd)
+                                updateAutoName(LaunchLogic.deriveBaseNameFromCwd(nextCwd))
                             }
                         }
                     }
+                    populatePresetSpinner()
                 }
+                projectsLoading = false
+                loadedProjects.onSuccess { list ->
+                    AppSession.projects = list
+                    serverProjects = list
+                    projectsFallback = false
+                }.onFailure {
+                    projectsFallback = serverProjects.isEmpty()
+                }
+                renderProjectsSection()
             }
-            body.addView(launchBtn, matchWrap(top = 16))
         }
     }
 
@@ -965,5 +1533,7 @@ class MainActivity : Activity(), AppSession.Listener {
 
     companion object {
         private const val REQ_POST_NOTIFICATIONS = 1001
+        private const val DEFAULT_VISIBLE_PROJECTS = 4
+        private const val MAX_VISIBLE_PROJECTS = 20
     }
 }

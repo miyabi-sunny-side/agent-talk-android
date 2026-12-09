@@ -178,6 +178,20 @@ data class LaunchPreset(
     val order: Int = 0,
 )
 
+data class ProjectCandidate(
+    val name: String,
+    val project: String? = null,
+    val cwd: String? = null,
+    val sources: List<String> = emptyList(),
+    val activePanes: Int = 0,
+    val readyTasks: Int = 0,
+)
+
+data class PlacementOption(
+    val workspaceId: String?,
+    val label: String,
+)
+
 data class Binding(
     val target: String,
     val project: String? = null,

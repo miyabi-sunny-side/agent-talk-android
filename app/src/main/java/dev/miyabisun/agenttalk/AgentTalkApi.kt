@@ -113,6 +113,8 @@ class AgentTalkApi(private val baseUrls: List<String>) {
 
     fun presets(): List<LaunchPreset> = JsonCodec.parsePresets(request("GET", "/api/presets"))
 
+    fun projects(): List<ProjectCandidate> = JsonCodec.parseProjects(request("GET", "/api/projects"))
+
     fun startPane(
         presetId: String? = null,
         kind: String? = null,

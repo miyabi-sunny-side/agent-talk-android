@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
@@ -22,6 +23,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowInsets
 import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.PopupWindow
@@ -77,15 +79,30 @@ internal object UiKit {
     fun Context.themedSpinnerAdapter(items: List<String>): ArrayAdapter<String> =
         object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val tv = (convertView as? TextView) ?: TextView(context).apply {
-                    textSize = 15f
+                val row = (convertView as? LinearLayout) ?: LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    minHeight = dp(32)
+                    minimumHeight = dp(32)
                     setPadding(dp(2), dp(4), dp(2), dp(4))
+                    val label = TextView(context).apply {
+                        textSize = 15f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    val chevron = TextView(context).apply {
+                        text = "▾"
+                        textSize = 14f
+                        setPadding(dp(8), 0, 0, 0)
+                    }
+                    addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(chevron)
                 }
-                tv.text = getItem(position).orEmpty()
-                tv.setTextColor(context.getColor(R.color.on_surface))
-                return tv
+                val label = row.getChildAt(0) as TextView
+                val chevron = row.getChildAt(1) as TextView
+                label.text = getItem(position).orEmpty()
+                label.setTextColor(context.getColor(R.color.on_surface))
+                chevron.setTextColor(context.getColor(R.color.muted))
+                return row
             }
 
             override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
@@ -214,11 +231,33 @@ internal object UiKit {
         popup.showAsDropDown(anchor, 0, dp(4), Gravity.END)
     }
 
+    private class MaxHeightLinearLayout(
+        context: Context,
+        private val maxHeightPx: Int,
+    ) : LinearLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val mode = MeasureSpec.getMode(heightMeasureSpec)
+            val size = MeasureSpec.getSize(heightMeasureSpec)
+            val capped = when (mode) {
+                MeasureSpec.UNSPECIFIED -> MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.AT_MOST)
+                else -> MeasureSpec.makeMeasureSpec(minOf(size, maxHeightPx), mode)
+            }
+            super.onMeasure(widthMeasureSpec, capped)
+        }
+    }
+
     /** Lightweight bottom sheet dialog using Sumi/Kinari surface tokens with 48dp touch targets. */
-    fun Activity.showBottomSheet(title: String, contentBuilder: (LinearLayout, Dialog) -> Unit): Dialog {
+    fun Activity.showBottomSheet(
+        title: String,
+        maxHeightRatio: Float = 0.78f,
+        footerBuilder: ((LinearLayout, Dialog) -> Unit)? = null,
+        contentBuilder: (LinearLayout, Dialog) -> Unit,
+    ): Dialog {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val sheet = LinearLayout(this).apply {
+        val maxH = (resources.displayMetrics.heightPixels * maxHeightRatio).toInt()
+        val baseBottomPadding = dp(16)
+        val sheet = MaxHeightLinearLayout(this, maxH).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -227,12 +266,12 @@ internal object UiKit {
                 setColor(getColor(R.color.surface_raised))
                 setStroke(dp(1), getColor(R.color.border_strong))
             }
-            setPadding(dp(16), dp(12), dp(16), dp(20))
+            setPadding(dp(16), dp(12), dp(16), baseBottomPadding)
         }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(40)
+            minimumHeight = dp(48)
         }
         titleRow.addView(
             TextView(this).apply {
@@ -262,26 +301,39 @@ internal object UiKit {
         val scroll = ScrollView(this)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(0, dp(8), 0, dp(12))
         }
         scroll.addView(body)
         contentBuilder(body, dialog)
         sheet.addView(
             scroll,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
+
+        if (footerBuilder != null) {
+            hairline(sheet)
+            val footer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(10), 0, 0)
+            }
+            footerBuilder(footer, dialog)
+            sheet.addView(
+                footer,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+        }
+
+        sheet.setOnApplyWindowInsetsListener { v, insets ->
+            val bottomInset = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime()).bottom
+            v.setPadding(dp(16), dp(12), dp(16), baseBottomPadding + bottomInset)
+            insets
+        }
 
         dialog.setContentView(sheet)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
-            val maxH = (resources.displayMetrics.heightPixels * 0.78f).toInt()
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            decorView.post {
-                if (sheet.height > maxH) {
-                    setLayout(ViewGroup.LayoutParams.MATCH_PARENT, maxH)
-                }
-            }
         }
         dialog.show()
         return dialog

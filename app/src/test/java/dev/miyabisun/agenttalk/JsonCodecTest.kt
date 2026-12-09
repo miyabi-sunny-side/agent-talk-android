@@ -155,4 +155,52 @@ class JsonCodecTest {
         assertEquals("HTTP 503", fallbackMsg)
         assertNull(JsonCodec.parseConversation("""{"pane_id":"p1","session_id":"s1","messages":[]}""").olderCursor)
     }
+
+    @Test
+    fun parseProjectsParsesFullAndMinimalCandidates() {
+        val json = """
+            {
+              "projects": [
+                {
+                  "name": "agent-talkd",
+                  "project": "sunny-side/agent-talkd",
+                  "cwd": "/home/user/projects/sunny-side/agent-talkd/main",
+                  "sources": ["local", "task_server", "pane", "preset"],
+                  "active_panes": 1,
+                  "ready_tasks": 2
+                },
+                {
+                  "name": "notes-only",
+                  "project": null,
+                  "cwd": null,
+                  "sources": ["task_server"],
+                  "active_panes": -3,
+                  "ready_tasks": 0
+                },
+                {
+                  "name": "   ",
+                  "cwd": "/ignored"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val projects = JsonCodec.parseProjects(json)
+        assertEquals(2, projects.size)
+
+        assertEquals("agent-talkd", projects[0].name)
+        assertEquals("sunny-side/agent-talkd", projects[0].project)
+        assertEquals("/home/user/projects/sunny-side/agent-talkd/main", projects[0].cwd)
+        assertEquals(listOf("local", "task_server", "pane", "preset"), projects[0].sources)
+        assertEquals(1, projects[0].activePanes)
+        assertEquals(2, projects[0].readyTasks)
+
+        assertEquals("notes-only", projects[1].name)
+        assertNull(projects[1].project)
+        assertNull(projects[1].cwd)
+        assertEquals(0, projects[1].activePanes)
+        assertEquals(0, projects[1].readyTasks)
+
+        assertTrue(JsonCodec.parseProjects("""{}""").isEmpty())
+    }
 }

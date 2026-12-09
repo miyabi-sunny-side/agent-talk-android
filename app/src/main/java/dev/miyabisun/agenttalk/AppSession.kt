@@ -24,6 +24,7 @@ internal object AppSession {
     @Volatile var overview: Overview = Overview()
     @Volatile var snippets: List<Snippet> = emptyList()
     @Volatile var presets: List<LaunchPreset> = emptyList()
+    @Volatile var projects: List<ProjectCandidate> = emptyList()
     @Volatile var taskSummary: TaskSummaryResponse? = null
     @Volatile var currentFilter: StatusFilter = StatusFilter.ALL
     @Volatile var connected: Boolean = false
@@ -69,6 +70,7 @@ internal object AppSession {
             overview = Overview()
             snippets = emptyList()
             presets = emptyList()
+            projects = emptyList()
             taskSummary = null
             connected = false
             lastError = null
@@ -161,9 +163,28 @@ internal object AppSession {
         UiKit.ioExecutor.execute {
             runCatching { currentApi.snippets() }.onSuccess { if (api === currentApi) snippets = it }
             runCatching { currentApi.presets() }.onSuccess { if (api === currentApi) presets = it }
+            runCatching { currentApi.projects() }.onSuccess { if (api === currentApi) projects = it }
             runCatching { currentApi.taskSummary() }.onSuccess { if (api === currentApi) taskSummary = it }
         }
     }
+
+    fun lastLaunchWorkspaceId(context: Context): String? {
+        val prefs = context.applicationContext.getSharedPreferences(LAUNCH_PREFS, Context.MODE_PRIVATE)
+        val key = lastWorkspacePrefKey()
+        return prefs.getString(key, null)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun saveLastLaunchWorkspaceId(context: Context, workspaceId: String) {
+        val trimmed = workspaceId.trim()
+        if (trimmed.isEmpty()) return
+        val prefs = context.applicationContext.getSharedPreferences(LAUNCH_PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putString(lastWorkspacePrefKey(), trimmed).apply()
+    }
+
+    private fun lastWorkspacePrefKey(): String =
+        "last_ws:${config.activeServer.primaryUrl.trim()}"
+
+    private const val LAUNCH_PREFS = "agent_talk_launch"
 
     private fun ensureSseState() {
         val shouldRun: Boolean
