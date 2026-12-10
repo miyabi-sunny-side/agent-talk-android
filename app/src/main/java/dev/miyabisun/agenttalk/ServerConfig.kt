@@ -25,7 +25,7 @@ data class ServerProfile(
 
 /**
  * Local settings persisted in `agent-talk.yaml` under the app's external files directory.
- * Supports multiple agent-talkd server profiles with primary/fallback URL failover and Sumi/Kinari theme preference.
+ * Supports multiple agent-talkd server profiles with primary/fallback URL failover and Sumi/Yuki theme preference.
  */
 data class ServerConfig(
     val servers: List<ServerProfile> = listOf(ServerProfile()),

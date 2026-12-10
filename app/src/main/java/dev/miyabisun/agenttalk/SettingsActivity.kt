@@ -30,7 +30,7 @@ import dev.miyabisun.agenttalk.UiKit.ripple
 import dev.miyabisun.agenttalk.UiKit.rippleBox
 import dev.miyabisun.agenttalk.UiKit.themedSpinnerAdapter
 
-/** Settings screen: multi-server profiles (LAN / Tailscale failover), Sumi/Kinari theme, and self-update. */
+/** Settings screen: multi-server profiles (LAN / Tailscale failover), Sumi/Yuki theme, and self-update. */
 class SettingsActivity : Activity() {
     private lateinit var serverListContainer: LinearLayout
     private lateinit var nameEdit: EditText
@@ -114,8 +114,8 @@ class SettingsActivity : Activity() {
             text = "＋ サーバーを追加"
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(getColor(R.color.accent))
-            background = rippleBox(R.color.accent_subtle, R.color.accent, radiusDp = 8)
+            setTextColor(getColor(R.color.on_surface))
+            background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 6)
             gravity = Gravity.CENTER
             minHeight = dp(48)
             setPadding(dp(16), dp(10), dp(16), dp(10))
@@ -142,7 +142,7 @@ class SettingsActivity : Activity() {
                 textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(getColor(R.color.on_accent))
-                background = rippleBox(R.color.accent, null, radiusDp = 8)
+                background = rippleBox(R.color.accent, null, radiusDp = 6)
                 gravity = Gravity.CENTER
                 minHeight = dp(48)
                 setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -161,7 +161,7 @@ class SettingsActivity : Activity() {
         sectionTitle(col, getString(R.string.settings_monitor_section), top = 24)
         val monitorCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = boxDrawable(R.color.surface_raised, R.color.border, radiusDp = 10)
+            background = boxDrawable(R.color.surface_raised, R.color.border, radiusDp = 8)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         val toggleRow = LinearLayout(this).apply {
@@ -236,7 +236,7 @@ class SettingsActivity : Activity() {
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(getColor(R.color.on_surface))
-            background = rippleBox(R.color.surface_subtle, R.color.border_strong, radiusDp = 8)
+            background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 6)
             gravity = Gravity.CENTER
             minHeight = dp(48)
             setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -266,7 +266,7 @@ class SettingsActivity : Activity() {
             ThemePref.AUTO to getString(R.string.theme_auto),
         )
         val themeSpinner = Spinner(this).apply {
-            background = boxDrawable(R.color.surface_raised, R.color.border_strong, radiusDp = 8)
+            background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
             minimumHeight = dp(48)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             adapter = themedSpinnerAdapter(themeOptions.map { it.second })
@@ -304,7 +304,7 @@ class SettingsActivity : Activity() {
                 textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(getColor(R.color.on_surface))
-                background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 8)
+                background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 6)
                 gravity = Gravity.CENTER
                 minHeight = dp(48)
                 setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -362,7 +362,7 @@ class SettingsActivity : Activity() {
             )
             if (active) {
                 titleRow.addView(
-                    badge("選択中", R.color.accent, R.color.on_accent, null),
+                    badge("選択中", R.color.accent_subtle, R.color.accent, R.color.accent),
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                         marginStart = dp(8)
                     },
@@ -496,6 +496,12 @@ class SettingsActivity : Activity() {
             },
             matchWrap(top = top),
         )
+        parent.addView(
+            View(this).apply { setBackgroundColor(getColor(R.color.border)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(6)
+            },
+        )
     }
 
     private fun fieldLabel(parent: LinearLayout, label: String, top: Int = 8) {
@@ -516,7 +522,7 @@ class SettingsActivity : Activity() {
         textSize = 15f
         setTextColor(getColor(R.color.on_surface))
         setHintTextColor(getColor(R.color.muted))
-        background = boxDrawable(R.color.surface_raised, R.color.border_strong, radiusDp = 8)
+        background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
         minHeight = dp(48)
         setPadding(dp(12), dp(10), dp(12), dp(10))
         isSingleLine = true
@@ -530,7 +536,7 @@ class SettingsActivity : Activity() {
         typeface = Typeface.MONOSPACE
         setTextColor(getColor(R.color.on_surface))
         setHintTextColor(getColor(R.color.muted))
-        background = boxDrawable(R.color.surface_raised, R.color.border_strong, radiusDp = 8)
+        background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
         minHeight = dp(48)
         setPadding(dp(12), dp(10), dp(12), dp(10))
         isSingleLine = true

@@ -269,7 +269,7 @@ class VtScreen(width: Int = 80, height: Int = 24) {
     }
 
     companion object {
-        // Readable ANSI 16-color palette on the fixed dark terminal background (#0d0e0c).
+        // Readable ANSI 16-color palette on the fixed dark terminal background (#0e1012).
         val PALETTE: IntArray = intArrayOf(
             0xFF3F4451.toInt(),
             0xFFE06C75.toInt(),

@@ -22,8 +22,11 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import dev.miyabisun.agenttalk.UiKit.activeTabDrawable
 import dev.miyabisun.agenttalk.UiKit.badge
 import dev.miyabisun.agenttalk.UiKit.boxDrawable
+import dev.miyabisun.agenttalk.UiKit.destructiveBox
+import dev.miyabisun.agenttalk.UiKit.destructiveTextColors
 import dev.miyabisun.agenttalk.UiKit.dotView
 import dev.miyabisun.agenttalk.UiKit.dp
 import dev.miyabisun.agenttalk.UiKit.hairline
@@ -291,37 +294,37 @@ class DetailActivity : Activity(), AppSession.Listener {
         }
         root.addView(xrayContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // 1-row Conversation <-> Terminal switch bar + single-slot observe/control button
+        // 1-row Conversation <-> Terminal tab bar + single-slot observe/control button
         val modeBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(getColor(R.color.surface))
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-        }
-        val segmentWrap = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = boxDrawable(R.color.surface_raised, R.color.border, radiusDp = 8)
-            setPadding(dp(2), dp(2), dp(2), dp(2))
+            setPadding(dp(12), 0, dp(12), 0)
+            minimumHeight = dp(44)
         }
         convTabBtn = TextView(this).apply {
             text = getString(R.string.tab_conversation)
-            textSize = 13f
+            textSize = 14f
             gravity = Gravity.CENTER
-            minHeight = dp(36)
-            setPadding(dp(14), dp(4), dp(14), dp(4))
+            minHeight = dp(44)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             setOnClickListener { switchTab(ViewTab.CONVERSATION) }
         }
         termTabBtn = TextView(this).apply {
             text = getString(R.string.tab_terminal)
-            textSize = 13f
+            textSize = 14f
             gravity = Gravity.CENTER
-            minHeight = dp(36)
-            setPadding(dp(14), dp(4), dp(14), dp(4))
+            minHeight = dp(44)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             setOnClickListener { switchTab(ViewTab.TERMINAL) }
         }
-        segmentWrap.addView(convTabBtn)
-        segmentWrap.addView(termTabBtn)
-        modeBar.addView(segmentWrap)
+        modeBar.addView(convTabBtn)
+        modeBar.addView(
+            termTabBtn,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(4)
+            },
+        )
 
         modeBar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
@@ -399,12 +402,17 @@ class DetailActivity : Activity(), AppSession.Listener {
                 contentDescription = keyDef.contentDescription
                 textSize = 13f
                 typeface = Typeface.MONOSPACE
-                setTextColor(getColor(if (keyDef.danger) R.color.danger else R.color.on_surface))
-                background = rippleBox(
-                    fillColorRes = if (keyDef.danger) R.color.danger_subtle else R.color.surface_raised,
-                    strokeColorRes = if (keyDef.danger) R.color.danger else R.color.border_strong,
-                    radiusDp = 6,
-                )
+                if (keyDef.danger) {
+                    setTextColor(destructiveTextColors())
+                    background = destructiveBox(radiusDp = 6)
+                } else {
+                    setTextColor(getColor(R.color.on_surface))
+                    background = rippleBox(
+                        fillColorRes = R.color.surface_raised,
+                        strokeColorRes = R.color.border_strong,
+                        radiusDp = 6,
+                    )
+                }
                 gravity = Gravity.CENTER
                 minHeight = dp(40)
                 minWidth = dp(48)
@@ -437,14 +445,14 @@ class DetailActivity : Activity(), AppSession.Listener {
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
-            setBackgroundColor(getColor(R.color.surface_raised))
+            setBackgroundColor(getColor(R.color.surface_subtle))
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         composer.addView(
             ImageButton(this).apply {
                 setImageResource(R.drawable.ic_snippet)
                 contentDescription = getString(R.string.snippet_button)
-                background = rippleBox(R.color.surface_subtle, R.color.border, radiusDp = 8)
+                background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 6)
                 setOnClickListener { openSnippetSheet() }
             },
             LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(6) },
@@ -454,7 +462,7 @@ class DetailActivity : Activity(), AppSession.Listener {
             textSize = 15f
             setTextColor(getColor(R.color.on_surface))
             setHintTextColor(getColor(R.color.muted))
-            background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+            background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
             minHeight = dp(48)
             maxLines = 4
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -467,7 +475,7 @@ class DetailActivity : Activity(), AppSession.Listener {
         sendBtn = ImageButton(this).apply {
             setImageResource(R.drawable.ic_send)
             contentDescription = getString(R.string.send_button)
-            background = rippleBox(R.color.accent, null, radiusDp = 8)
+            background = rippleBox(R.color.accent, null, radiusDp = 6)
             setOnClickListener { submitInput() }
         }
         composer.addView(
@@ -656,13 +664,13 @@ class DetailActivity : Activity(), AppSession.Listener {
         val isConv = activeTab == ViewTab.CONVERSATION
         convTabBtn.apply {
             typeface = if (isConv) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(getColor(if (isConv) R.color.on_accent else R.color.on_surface_sub))
-            background = if (isConv) boxDrawable(R.color.accent, null, radiusDp = 6) else null
+            setTextColor(getColor(if (isConv) R.color.on_surface else R.color.muted))
+            background = if (isConv) activeTabDrawable() else ripple()
         }
         termTabBtn.apply {
             typeface = if (!isConv) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            setTextColor(getColor(if (!isConv) R.color.on_accent else R.color.on_surface_sub))
-            background = if (!isConv) boxDrawable(R.color.accent, null, radiusDp = 6) else null
+            setTextColor(getColor(if (!isConv) R.color.on_surface else R.color.muted))
+            background = if (!isConv) activeTabDrawable() else ripple()
         }
 
         convScroll.visibility = if (isConv) View.VISIBLE else View.GONE
@@ -863,8 +871,8 @@ class DetailActivity : Activity(), AppSession.Listener {
                     text = "生端末タブを開く"
                     textSize = 13f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(getColor(R.color.accent))
-                    background = rippleBox(R.color.accent_subtle, R.color.accent, radiusDp = 8)
+                    setTextColor(getColor(R.color.on_surface))
+                    background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 6)
                     gravity = Gravity.CENTER
                     minHeight = dp(40)
                     setPadding(dp(14), dp(6), dp(14), dp(6))
@@ -920,15 +928,26 @@ class DetailActivity : Activity(), AppSession.Listener {
 
         conversationMessages.forEachIndexed { idx, msg ->
             val isUser = msg.role == "user"
+            val outer = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = boxDrawable(
+                    fillColorRes = R.color.surface_raised,
+                    strokeColorRes = R.color.border,
+                    radiusDp = 8,
+                )
+                clipToOutline = true
+            }
+            if (isUser) {
+                outer.addView(
+                    View(this).apply { setBackgroundColor(getColor(R.color.accent)) },
+                    LinearLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT),
+                )
+            }
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = boxDrawable(
-                    fillColorRes = if (isUser) R.color.accent_subtle else R.color.surface_raised,
-                    strokeColorRes = if (isUser) R.color.accent else R.color.border,
-                    radiusDp = 10,
-                )
                 setPadding(dp(12), dp(8), dp(12), dp(10))
             }
+            outer.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val meta = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1009,7 +1028,7 @@ class DetailActivity : Activity(), AppSession.Listener {
             }
 
             convList.addView(
-                card,
+                outer,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     if (idx > 0) topMargin = dp(8)
                 },
@@ -1313,7 +1332,7 @@ class DetailActivity : Activity(), AppSession.Listener {
                 textSize = 15f
                 setTextColor(getColor(R.color.on_surface))
                 setHintTextColor(getColor(R.color.muted))
-                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
                 minHeight = dp(48)
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 isSingleLine = true
@@ -1486,7 +1505,7 @@ class DetailActivity : Activity(), AppSession.Listener {
             textSize = 15f
             setTextColor(getColor(R.color.on_surface))
             setHintTextColor(getColor(R.color.muted))
-            background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+            background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
             minHeight = dp(48)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             isSingleLine = true
@@ -1532,7 +1551,7 @@ class DetailActivity : Activity(), AppSession.Listener {
             textSize = 14f
             setTextColor(getColor(R.color.on_surface))
             setHintTextColor(getColor(R.color.muted))
-            background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+            background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
             minHeight = dp(48)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             isSingleLine = true
@@ -1543,7 +1562,7 @@ class DetailActivity : Activity(), AppSession.Listener {
             textSize = 14f
             setTextColor(getColor(R.color.on_surface))
             setHintTextColor(getColor(R.color.muted))
-            background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+            background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
             minHeight = dp(48)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             isSingleLine = true

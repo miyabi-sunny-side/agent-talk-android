@@ -166,8 +166,8 @@ class MainActivity : Activity(), AppSession.Listener {
             text = "＋ 新規"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(getColor(R.color.on_accent))
-            background = rippleBox(R.color.accent, null, radiusDp = 8)
+            setTextColor(getColor(R.color.on_surface))
+            background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 6)
             gravity = Gravity.CENTER
             minHeight = dp(38)
             minWidth = dp(64)
@@ -371,9 +371,9 @@ class MainActivity : Activity(), AppSession.Listener {
                 textSize = 13f
                 fontFeatureSettings = "tnum"
                 typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(getColor(if (selected) R.color.on_accent else R.color.on_surface_sub))
+                setTextColor(getColor(if (selected) R.color.accent else R.color.on_surface_sub))
                 background = rippleBox(
-                    fillColorRes = if (selected) R.color.accent else R.color.surface_raised,
+                    fillColorRes = if (selected) R.color.accent_subtle else R.color.surface_raised,
                     strokeColorRes = if (selected) R.color.accent else R.color.border,
                     radiusDp = 999,
                 )
@@ -448,7 +448,7 @@ class MainActivity : Activity(), AppSession.Listener {
                     textSize = 14f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(getColor(R.color.on_accent))
-                    background = rippleBox(R.color.accent, null, radiusDp = 8)
+                    background = rippleBox(R.color.accent, null, radiusDp = 6)
                     gravity = Gravity.CENTER
                     minHeight = dp(48)
                     setPadding(dp(20), dp(10), dp(20), dp(10))
@@ -482,7 +482,7 @@ class MainActivity : Activity(), AppSession.Listener {
             background = rippleBox(
                 fillColorRes = R.color.surface_raised,
                 strokeColorRes = if (isBlocked) R.color.danger else R.color.border,
-                radiusDp = 10,
+                radiusDp = 8,
             )
             clipToOutline = true
             setOnClickListener { openDetail(agent) }
@@ -619,7 +619,7 @@ class MainActivity : Activity(), AppSession.Listener {
                 textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(getColor(R.color.on_accent))
-                background = rippleBox(R.color.accent, null, radiusDp = 8)
+                background = rippleBox(R.color.accent, null, radiusDp = 6)
                 gravity = Gravity.CENTER
                 minHeight = dp(48)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -630,7 +630,7 @@ class MainActivity : Activity(), AppSession.Listener {
                 textSize = 14f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(getColor(R.color.on_surface))
-                background = rippleBox(R.color.surface_subtle, R.color.border_strong, radiusDp = 8)
+                background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 6)
                 gravity = Gravity.CENTER
                 minHeight = dp(48)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -749,7 +749,7 @@ class MainActivity : Activity(), AppSession.Listener {
                 )
                 row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 if (active) {
-                    row.addView(badge("接続中", R.color.accent, R.color.on_accent, null))
+                    row.addView(badge("接続中", R.color.accent_subtle, R.color.accent, R.color.accent))
                 }
                 body.addView(
                     row,
@@ -763,10 +763,10 @@ class MainActivity : Activity(), AppSession.Listener {
                     text = "サーバーを編集・追加…"
                     textSize = 14f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(getColor(R.color.accent))
+                    setTextColor(getColor(R.color.on_surface))
                     gravity = Gravity.CENTER
                     minHeight = dp(48)
-                    background = rippleBox(R.color.accent_subtle, R.color.accent, radiusDp = 8)
+                    background = rippleBox(R.color.surface_raised, R.color.border_strong, radiusDp = 6)
                     setOnClickListener {
                         dialog.dismiss()
                         startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
@@ -966,9 +966,9 @@ class MainActivity : Activity(), AppSession.Listener {
                 topRow.addView(
                     badge(
                         getString(R.string.launch_project_selected_badge),
+                        R.color.accent_subtle,
                         R.color.accent,
-                        R.color.on_accent,
-                        null,
+                        R.color.accent,
                     ),
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                         marginStart = dp(6)
@@ -1143,7 +1143,7 @@ class MainActivity : Activity(), AppSession.Listener {
             } ?: sortedPresets.size
             var lastPresetSpinnerPos = initialPos
             presetSpinner = Spinner(this).apply {
-                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
                 minimumHeight = dp(48)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 adapter = themedSpinnerAdapter(labels)
@@ -1194,7 +1194,7 @@ class MainActivity : Activity(), AppSession.Listener {
                     textSize = 15f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(getColor(R.color.on_accent))
-                    background = rippleBox(R.color.accent, null, radiusDp = 8)
+                    background = rippleBox(R.color.accent, null, radiusDp = 6)
                     gravity = Gravity.CENTER
                     minHeight = dp(48)
                     setOnClickListener { btn ->
@@ -1270,7 +1270,7 @@ class MainActivity : Activity(), AppSession.Listener {
                 typeface = Typeface.MONOSPACE
                 setTextColor(getColor(R.color.on_surface))
                 setHintTextColor(getColor(R.color.muted))
-                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
                 minHeight = dp(48)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isSingleLine = true
@@ -1297,7 +1297,7 @@ class MainActivity : Activity(), AppSession.Listener {
                 textSize = 14f
                 setTextColor(getColor(R.color.on_surface))
                 setHintTextColor(getColor(R.color.muted))
-                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
                 minHeight = dp(48)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isSingleLine = true
@@ -1319,7 +1319,7 @@ class MainActivity : Activity(), AppSession.Listener {
                 textSize = 14f
                 setTextColor(getColor(R.color.on_surface))
                 setHintTextColor(getColor(R.color.muted))
-                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
                 minHeight = dp(48)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isSingleLine = true
@@ -1359,7 +1359,7 @@ class MainActivity : Activity(), AppSession.Listener {
             val searchBox = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
                 minimumHeight = dp(48)
             }
             projectSearchEdit = EditText(this).apply {
@@ -1453,7 +1453,7 @@ class MainActivity : Activity(), AppSession.Listener {
             // Section 3: Placement, preset & CLI kind
             body.addView(labelView(getString(R.string.launch_placement_label), top = 8))
             placementSpinner = Spinner(this).apply {
-                background = boxDrawable(R.color.surface, R.color.border_strong, radiusDp = 8)
+                background = boxDrawable(R.color.surface_sunken, R.color.border_strong, radiusDp = 6)
                 minimumHeight = dp(48)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 adapter = themedSpinnerAdapter(placementOptions.map { it.label })

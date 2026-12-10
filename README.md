@@ -10,7 +10,7 @@ Android 端末から [agent-talkd](https://github.com/miyabi-sunny-side/agent-ta
 
 詳細の本文は `GET /api/agents/{id}/conversation` による構造化会話表示と、`GET /api/agents/{id}/terminal/ws` による ANSI カラー対応のネイティブ生端末ビューを行き来できます。生端末は既定で閲覧モード（`observe`）として開き、単一スロットで操作モード（`control`）へ切替可能です。生端末表示中のみ最小限の Extra Keys バー（`Enter`・`Esc`・`Ctrl+C`・`↑`・`↓`・`Tab`）を表示します。下部入力欄では `GET /api/snippets` からのワンタップ挿入（`{{repo}}`・`{{branch}}`・`{{task}}` などの変数差し込み候補付き）とテキスト送信、`task-server` 紐付け連携を利用できます。
 
-複数サーバーの登録と優先 URL（LAN など）⇄ 予備 URL（Tailscale など）の自動フォールバック、Sumi ダーク / Kinari ライト / システム追従の 3 択テーマ、GitHub Releases の `SHA256SUMS` 検証付き `PackageInstaller` 自己更新にも対応しています。
+複数サーバーの登録と優先 URL（LAN など）⇄ 予備 URL（Tailscale など）の自動フォールバック、Sumi ダーク / Yuki ライト / システム追従の 3 択テーマ、GitHub Releases の `SHA256SUMS` 検証付き `PackageInstaller` 自己更新にも対応しています。
 
 バックグラウンド監視を有効にしている間は `ForegroundService`（`dataSync`）で `GET /api/events`（SSE）を常駐購読し、切断時は指数バックオフと LAN ⇄ Tailscale フォールバックで自動再接続します。通知チャンネルは「承認待ち」「完了」「接続常駐」に分離され、サブエージェント稼働中の偽完了通知を抑止して稼働中サブエージェントが 0 件の真の完了時のみ通知します。承認待ち通知のアクションは「OK (Enter)」（アプリを開かず `POST /api/keys` へ `enter` を送信）と「開く」（対象 pane の詳細画面へ遷移）の 2 択です。
 

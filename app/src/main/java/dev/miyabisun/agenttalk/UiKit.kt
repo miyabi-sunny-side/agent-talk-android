@@ -8,8 +8,11 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.SpannableStringBuilder
@@ -31,7 +34,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.util.concurrent.Executors
 
-/** Shared native Android view helpers using agent-talk's Sumi / Kinari color resources. */
+/** Shared native Android view helpers using agent-talk's Sumi / Yuki color resources. */
 internal object UiKit {
     val mainHandler = Handler(Looper.getMainLooper())
     val ioExecutor = Executors.newCachedThreadPool()
@@ -152,6 +155,45 @@ internal object UiKit {
         null,
     )
 
+    fun Context.destructiveBox(radiusDp: Int = 6): Drawable = StateListDrawable().apply {
+        addState(
+            intArrayOf(android.R.attr.state_pressed),
+            boxDrawable(R.color.danger, R.color.danger, radiusDp = radiusDp),
+        )
+        addState(
+            intArrayOf(android.R.attr.state_hovered),
+            boxDrawable(R.color.danger, R.color.danger, radiusDp = radiusDp),
+        )
+        addState(
+            intArrayOf(),
+            boxDrawable(R.color.danger_subtle, R.color.danger, radiusDp = radiusDp),
+        )
+    }
+
+    fun Context.destructiveTextColors(): ColorStateList = ColorStateList(
+        arrayOf(
+            intArrayOf(android.R.attr.state_pressed),
+            intArrayOf(android.R.attr.state_hovered),
+            intArrayOf(),
+        ),
+        intArrayOf(
+            getColor(R.color.on_danger),
+            getColor(R.color.on_danger),
+            getColor(R.color.danger),
+        ),
+    )
+
+    fun Context.activeTabDrawable(): Drawable {
+        val indicator = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(getColor(R.color.accent))
+        }
+        return LayerDrawable(arrayOf(indicator)).apply {
+            setLayerGravity(0, Gravity.BOTTOM or Gravity.FILL_HORIZONTAL)
+            setLayerHeight(0, dp(2))
+        }
+    }
+
     fun Context.dotView(colorRes: Int, sizeDp: Int = 9): View = View(this).apply {
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -192,7 +234,7 @@ internal object UiKit {
     fun Activity.showPopupMenu(anchor: View, items: List<MenuItem>) {
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = boxDrawable(R.color.surface_raised, R.color.border_strong, radiusDp = 12)
+            background = boxDrawable(R.color.surface_raised, R.color.border, radiusDp = 12)
             setPadding(0, dp(4), 0, dp(4))
             minimumWidth = dp(210)
         }
@@ -246,7 +288,7 @@ internal object UiKit {
         }
     }
 
-    /** Lightweight bottom sheet dialog using Sumi/Kinari surface tokens with 48dp touch targets. */
+    /** Lightweight bottom sheet dialog using Sumi/Yuki surface tokens with 48dp touch targets. */
     fun Activity.showBottomSheet(
         title: String,
         maxHeightRatio: Float = 0.78f,
@@ -261,10 +303,10 @@ internal object UiKit {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                val r = dp(16).toFloat()
+                val r = dp(12).toFloat()
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
                 setColor(getColor(R.color.surface_raised))
-                setStroke(dp(1), getColor(R.color.border_strong))
+                setStroke(dp(1), getColor(R.color.border))
             }
             setPadding(dp(16), dp(12), dp(16), baseBottomPadding)
         }

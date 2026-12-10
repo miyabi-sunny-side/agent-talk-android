@@ -1,27 +1,29 @@
 <resources>
-    <!-- Kinari (light) tokens -->
-    <color name="surface">#faf6ef</color>
-    <color name="surface_raised">#fffdf8</color>
-    <color name="surface_subtle">#f5efe4</color>
-    <color name="on_surface">#3a2f28</color>
-    <color name="on_surface_sub">#54473e</color>
-    <color name="muted">#65594f</color>
-    <color name="border">#dfd5c5</color>
-    <color name="border_strong">#c7bba7</color>
-    <color name="accent">#a84a17</color>
-    <color name="accent_subtle">#1aa84a17</color>
-    <color name="on_accent">#fffdf8</color>
-    <color name="danger">#a82419</color>
-    <color name="danger_subtle">#f9e9e4</color>
-    <color name="sub">#1a569e</color>
-    <color name="sub_subtle">#1a1a569e</color>
-    <color name="work">#85570a</color>
-    <color name="work_subtle">#1a85570a</color>
-    <color name="done">#146b57</color>
-    <color name="done_subtle">#1a146b57</color>
-    <color name="idle">#6b6258</color>
-    <color name="idle_subtle">#1a6b6258</color>
-    <color name="terminal_bg">#0d0e0c</color>
-    <color name="terminal_fg">#eee9dd</color>
+    <!-- Yuki (light) tokens -->
+    <color name="surface">#f6f7f8</color>
+    <color name="surface_subtle">#edeff2</color>
+    <color name="surface_raised">#ffffff</color>
+    <color name="surface_sunken">#f0f2f4</color>
+    <color name="on_surface">#1c2024</color>
+    <color name="on_surface_sub">#3a4149</color>
+    <color name="muted">#586069</color>
+    <color name="border">#dcdfe4</color>
+    <color name="border_strong">#818891</color>
+    <color name="accent">#2c4e78</color>
+    <color name="on_accent">#ffffff</color>
+    <color name="accent_subtle">#1a2c4e78</color>
+    <color name="danger">#b42921</color>
+    <color name="danger_subtle">#fbeae8</color>
+    <color name="on_danger">#ffffff</color>
+    <color name="sub">#2c4e78</color>
+    <color name="sub_subtle">#1a2c4e78</color>
+    <color name="work">#8f5900</color>
+    <color name="work_subtle">#fdf2d8</color>
+    <color name="done">#176d3b</color>
+    <color name="done_subtle">#e7f5ec</color>
+    <color name="idle">#586069</color>
+    <color name="idle_subtle">#1a586069</color>
+    <color name="terminal_bg">#0e1012</color>
+    <color name="terminal_fg">#eceff2</color>
     <bool name="light_bars">true</bool>
 </resources>
